@@ -1,0 +1,39 @@
+name: CoinPulse 360 Bot (24x7)
+
+on:
+  schedule:
+    # Har 30 minute mein (24x7 Monday se Sunday) auto-run hoga
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  scan-crypto:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Libraries
+        run: |
+          pip install --upgrade pip
+          pip install numpy pandas yfinance requests
+
+      - name: Run Crypto Futures Scanner
+        run: python crypto_futures_bot.py
+
+      - name: Save Daily Signal State
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add crypto_state.json
+          git diff --quiet && git diff --staged --quiet || git commit -m "Update crypto_state.json [skip ci]"
+          git push

@@ -2,9 +2,7 @@ name: CoinPulse 360
 
 on:
   schedule:
-    - cron: '*/10 * * * *'
     - cron: '*/15 * * * *'
-    - cron: '*/20 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -33,5 +31,5 @@ jobs:
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          git add coinpulse_360_state.json || true
-          git diff --quiet && git diff --staged --quiet || (git commit -m "Update CoinPulse 360 state" && git push)
+          git add crypto_state.json
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Update crypto_state.json [skip ci]" && git push)

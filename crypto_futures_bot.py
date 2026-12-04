@@ -11,7 +11,7 @@ import yfinance as yf
 import requests
 
 # ========================================================
-# COINPULSE 360 BOT (UNLIMITED CONFIRMED + FAST TARGET 1)
+# COINPULSE 360 BOT (COINDCX & COINSWITCH ALL MAJOR COINS)
 # Strategy: EMA 9/15 Cross / SR(10) Breakout + MACD + Supertrend/EMA50 + Volume Burst
 # ========================================================
 
@@ -25,8 +25,9 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 COOLDOWN_HOURS = 4  # Ek coin par 4 ghante tak repeat signal nahi aayega
 
-# Top 25 Liquid Crypto Futures Pairs (Pair_Name: Yahoo_Fallback_Symbol)
+# CoinDCX & CoinSwitch Liquid Crypto Futures/Spot Pairs (Pair_Name: Yahoo_Fallback)
 CRYPTO_PAIRS = {
+    # Top Large Cap Coins
     "BTCUSDT": "BTC-USD",
     "ETHUSDT": "ETH-USD",
     "SOLUSDT": "SOL-USD",
@@ -34,24 +35,76 @@ CRYPTO_PAIRS = {
     "XRPUSDT": "XRP-USD",
     "DOGEUSDT": "DOGE-USD",
     "ADAUSDT": "ADA-USD",
+    "TRXUSDT": "TRX-USD",
     "AVAXUSDT": "AVAX-USD",
+    "TONUSDT": "TON11419-USD",
+    "SHIBUSDT": "SHIB-USD",
     "LINKUSDT": "LINK-USD",
     "DOTUSDT": "DOT-USD",
-    "SUIUSDT": "SUI20947-USD",
+    "BCHUSDT": "BCH-USD",
+    "LTCUSDT": "LTC-USD",
     "NEARUSDT": "NEAR-USD",
+    "SUIUSDT": "SUI20947-USD",
     "APTUSDT": "APT21794-USD",
+    "UNIUSDT": "UNI7083-USD",
+    "ICPUSDT": "ICP-USD",
+    "HBARUSDT": "HBAR-USD",
+    "XLMUSDT": "XLM-USD",
+    "ATOMUSDT": "ATOM-USD",
+    "FILUSDT": "FIL-USD",
+    "VETUSDT": "VET-USD",
+    "ALGOUSDT": "ALGO-USD",
+
+    # CoinDCX & CoinSwitch Popular Trending / Meme / AI / L2 Coins
+    "PEPEUSDT": "PEPE24478-USD",
+    "BONKUSDT": "BONK-USD",
+    "WIFUSDT": "WIF-USD",
+    "FLOKIUSDT": "FLOKI-USD",
+    "POLUSDT": "POL28321-USD",
     "ARBUSDT": "ARB11841-USD",
     "OPUSDT": "OP-USD",
     "INJUSDT": "INJ-USD",
     "RENDERUSDT": "RENDER-USD",
     "FETUSDT": "FET-USD",
-    "LTCUSDT": "LTC-USD",
-    "BCHUSDT": "BCH-USD",
-    "UNIUSDT": "UNI7083-USD",
-    "ATOMUSDT": "ATOM-USD",
-    "FILUSDT": "FIL-USD",
-    "TRXUSDT": "TRX-USD",
-    "TONUSDT": "TON11419-USD"
+    "TIAUSDT": "TIA22861-USD",
+    "SEIUSDT": "SEI-USD",
+    "JUPUSDT": "JUP29210-USD",
+    "WLDUSDT": "WLD-USD",
+    "ORDIUSDT": "ORDI-USD",
+    "STXUSDT": "STX4847-USD",
+    "AAVEUSDT": "AAVE-USD",
+    "MKRUSDT": "MKR-USD",
+    "CRVUSDT": "CRV-USD",
+    "LDOUSDT": "LDO-USD",
+    "RUNEUSDT": "RUNE-USD",
+    "GRTUSDT": "GRT6719-USD",
+    "IMXUSDT": "IMX10603-USD",
+    "GALAUSDT": "GALA-USD",
+    "SANDUSDT": "SAND-USD",
+    "MANAUSDT": "MANA-USD",
+    "AXSUSDT": "AXS-USD",
+    "CHZUSDT": "CHZ-USD",
+    "APEUSDT": "APE18876-USD",
+    "ENAUSDT": "ENA-USD",
+    "ONDOUSDT": "ONDO-USD",
+    "PENDLEUSDT": "PENDLE-USD",
+    "PYTHUSDT": "PYTH-USD",
+    "STRKUSDT": "STRK22691-USD",
+    "ZROUSDT": "ZRO-USD",
+    "EIGENUSDT": "EIGEN-USD",
+    "NOTUSDT": "NOT-USD",
+    "DOGSUSDT": "DOGS-USD",
+    "HMSTRUSDT": "HMSTR-USD",
+    "1000SATSUSDT": "SATS-USD",
+    "JASMYUSDT": "JASMY-USD",
+    "ENSUSDT": "ENS-USD",
+    "DYDXUSDT": "DYDX-USD",
+    "SNXUSDT": "SNX-USD",
+    "COMPUSDT": "COMP-USD",
+    "SUSHIUSDT": "SUSHI-USD",
+    "EGLDUSDT": "EGLD-USD",
+    "FLOWUSDT": "FLOW-USD",
+    "KAVAUSDT": "KAVA-USD"
 }
 
 logging.basicConfig(
@@ -302,8 +355,10 @@ def format_price(price):
         return f"{price:,.2f}"
     elif price >= 1:
         return f"{price:.4f}"
-    else:
+    elif price >= 0.01:
         return f"{price:.6f}"
+    else:
+        return f"{price:.8f}"
 
 
 # ========================================================
@@ -336,16 +391,15 @@ def analyze_pair(pair_name, yf_symbol):
     if c15["vol_ratio"] < 1.25:
         return None
 
-    # 3. Strong Candle Body & No Exhaustion Wick (Prevents instant reversal before T1)
+    # 3. Strong Candle Body & No Exhaustion Wick
     c_range = c15["high"] - c15["low"]
     c_body = abs(c15["close"] - c15["open"])
     if c_range <= 0 or (c_body / c_range) < 0.50:
         return None
-    # Candle shouldn't already be over-extended (> 2.2x ATR) so Target 1 still has room to hit
     if c_body > (2.2 * c15["atr"]):
         return None
 
-    # 4. Higher Timeframe (1H) Direction Alignment (Buy in Buy market, Sell in Sell market)
+    # 4. Higher Timeframe (1H) Direction Alignment
     h1_bull = (c1h["close"] > c1h["ema50"]) or (c1h["supertrend_dir"] == 1)
     h1_bear = (c1h["close"] < c1h["ema50"]) or (c1h["supertrend_dir"] == -1)
 
@@ -419,16 +473,16 @@ def analyze_pair(pair_name, yf_symbol):
     if c15["vol_ratio"] >= 1.6:
         score += 1.0
 
-    # FAST TARGET 1 HIT LEVELS (Target 1 = 1.0x ATR Quick Hit before any reversal)
+    # FAST TARGET 1 HIT LEVELS
     if is_long:
-        t1 = entry + (1.0 * atr)   # Fast Scalp Target 1 (Quick Hit)
-        t2 = entry + (1.8 * atr)   # Runner Target 2
-        t3 = entry + (2.6 * atr)   # Extended Target 3
+        t1 = entry + (1.0 * atr)
+        t2 = entry + (1.8 * atr)
+        t3 = entry + (2.6 * atr)
         sl = min(entry - 1.3 * atr, sup_lvl)
     else:
-        t1 = entry - (1.0 * atr)   # Fast Scalp Target 1 (Quick Hit)
-        t2 = entry - (1.8 * atr)   # Runner Target 2
-        t3 = entry - (2.6 * atr)   # Extended Target 3
+        t1 = entry - (1.0 * atr)
+        t2 = entry - (1.8 * atr)
+        t3 = entry - (2.6 * atr)
         sl = max(entry + 1.3 * atr, res_lvl)
 
     t1_pct = abs((t1 - entry) / entry) * 100
@@ -457,7 +511,7 @@ def analyze_pair(pair_name, yf_symbol):
 
 
 # ========================================================
-# UNLIMITED CONFIRMED SCANNER (NO DAILY CAP)
+# UNLIMITED CONFIRMED SCANNER (75+ COINDCX/COINSWITCH COINS)
 # ========================================================
 
 def run_crypto_scan(state):
@@ -468,12 +522,12 @@ def run_crypto_scan(state):
         sig = analyze_pair(pair_name, yf_sym)
         if sig:
             candidates.append(sig)
+        time.sleep(0.08)  # Safe rate limit for scanning 75+ coins fast
 
     if not candidates:
-        logging.info("No fast-momentum confirmed setup right now.")
+        logging.info("No fast-momentum confirmed setup across CoinDCX/CoinSwitch pairs right now.")
         return
 
-    # Send ALL confirmed signals sorted by highest momentum & score
     candidates.sort(key=lambda x: (-x["score"], -x["vol"]))
 
     for sig in candidates:
@@ -483,7 +537,7 @@ def run_crypto_scan(state):
         emoji = "🟢" if sig["is_long"] else "🔴"
         msg = (
             f"{emoji} <b>FAST TARGET-1 CONFIRM SIGNAL #{state['daily_count']}</b>\n\n"
-            f"🪙 Pair: <b>{sig['pair']}</b>\n"
+            f"🪙 Pair: <b>{sig['pair']}</b> (CoinDCX / CoinSwitch)\n"
             f"📈 Action: <b>{sig['direction']}</b>\n"
             f"⭐ Accuracy: <b>{sig['score']}/10</b> | Vol: <b>{sig['vol']}x</b>\n"
             f"⚙️ Leverage: <b>3x - 5x Isolated</b>\n\n"

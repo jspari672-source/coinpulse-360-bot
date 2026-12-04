@@ -1,8 +1,9 @@
 {
   "date": "2026-12-04",
-  "daily_count": 1,
+  "daily_count": 3,
   "cooldowns": {
-    "STRKUSDT": 1796386673.6843898
+    "STRKUSDT": 1796404270.4415462,
+    "ARBUSDT": 1796404269.730533
   },
   "last_update_id": null
 }

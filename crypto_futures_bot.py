@@ -11,8 +11,8 @@ import yfinance as yf
 import requests
 
 # ========================================================
-# COINPULSE 360 BOT (SMOOTH SMART BALANCED + FAST TARGET-1)
-# Strategy: EMA 9/15 Cross / SR(10) Breakout + MACD + Supertrend/EMA50 + ADX > 16.5
+# COINPULSE 360 BOT (ACTIVE SMART CONFIRM + FAST TARGET-1)
+# Strategy: EMA 9/15 Alignment/Cross + SR(10) + MACD + Supertrend/EMA50 + ADX > 15
 # ========================================================
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -23,7 +23,7 @@ CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "8614440597").strip()
 STATE_FILE = BASE_DIR / "crypto_state.json"
 IST = timezone(timedelta(hours=5, minutes=30))
 
-COOLDOWN_HOURS = 3  # Ek coin par 3 ghante tak repeat signal nahi aayega
+COOLDOWN_HOURS = 2  # Ek coin par 2 ghante baad dobara signal aa sakta hai
 
 # CoinDCX & CoinSwitch Liquid Crypto Futures/Spot Pairs (Pair_Name: Yahoo_Fallback)
 CRYPTO_PAIRS = {
@@ -312,7 +312,7 @@ def add_indicators(df):
     # Fixed Supertrend (10, 3)
     df = compute_supertrend(df, period=10, multiplier=3.0)
 
-    # ADX 14 (Threshold > 16.5)
+    # ADX 14
     up = df["high"].diff()
     dn = -df["low"].diff()
     pdm = pd.Series(np.where((up > dn) & (up > 0), up, 0.0), index=df.index)
@@ -329,8 +329,8 @@ def add_indicators(df):
     return df
 
 
-def ema_9_15_crossed(df, direction="LONG", lookback=3):
-    """EMA 9/15 cross within last 1-3 closed candles"""
+def ema_9_15_crossed(df, direction="LONG", lookback=5):
+    """EMA 9/15 cross within last 1-5 closed candles"""
     for i in range(1, lookback + 1):
         cur = df.iloc[-i]
         prev = df.iloc[-i - 1]
@@ -355,7 +355,7 @@ def format_price(price):
 
 
 # ========================================================
-# SMART BALANCED + FAST TARGET-1 HIT ENGINE
+# ACTIVE SMART CONFIRM + FAST TARGET-1 HIT ENGINE
 # ========================================================
 
 def analyze_pair(pair_name, yf_symbol):
@@ -371,47 +371,46 @@ def analyze_pair(pair_name, yf_symbol):
     if any(pd.isna(c15[k]) for k in req):
         return None
 
-    # 1. ADX > 16.5 (Taaki signals rukein nahi aur sideways market skip ho)
-    if c15["adx"] <= 16.5:
+    # 1. ADX > 15.0 (Taaki active trends par signals rukna band hon)
+    if c15["adx"] <= 15.0:
         return None
 
-    # 2. Volume Active (At least average volume so Target 1 hits fast)
-    if c15["vol_ratio"] < 0.95:
-        return None
-
-    # 3. Solid Candle & Not Over-Extended (Room left for Target 1 hit)
+    # 2. Not Over-Extended (Room left for Fast Target 1 hit)
     c_range = c15["high"] - c15["low"]
     c_body = abs(c15["close"] - c15["open"])
-    if c_range <= 0 or (c_body / c_range) < 0.40:
+    if c_range <= 0 or (c_body / c_range) < 0.30:
         return None
-    if c_body > (2.3 * c15["atr"]):
+    if c_body > (2.5 * c15["atr"]):
         return None
 
-    # 4. Trigger: EMA 9/15 Cross YA SR Channel (10) Breakout
-    ema_cross_long = ema_9_15_crossed(df_15m, "LONG", lookback=3) and (c15["ema9"] > c15["ema15"])
-    ema_cross_short = ema_9_15_crossed(df_15m, "SHORT", lookback=3) and (c15["ema9"] < c15["ema15"])
+    # 3. Trigger: EMA 9/15 Cross (5 candles) OR SR Channel (10) Breakout OR EMA 9/15 Momentum Push
+    ema_cross_long = ema_9_15_crossed(df_15m, "LONG", lookback=5) and (c15["ema9"] > c15["ema15"])
+    ema_cross_short = ema_9_15_crossed(df_15m, "SHORT", lookback=5) and (c15["ema9"] < c15["ema15"])
 
     sr_break_long = (c15["close"] > c15["res_channel"]) and (p15["close"] <= p15["res_channel"])
     sr_break_short = (c15["close"] < c15["sup_channel"]) and (p15["close"] >= p15["sup_channel"])
 
-    trigger_long = ema_cross_long or sr_break_long
-    trigger_short = ema_cross_short or sr_break_short
+    ema_push_long = (c15["ema9"] > c15["ema15"]) and (c15["close"] > c15["ema9"]) and (p15["close"] <= p15["ema9"])
+    ema_push_short = (c15["ema9"] < c15["ema15"]) and (c15["close"] < c15["ema9"]) and (p15["close"] >= p15["ema9"])
 
-    # 5. MACD Momentum Confirmation
-    macd_long = (c15["macd"] > c15["macd_sig"]) and (c15["macd_hist"] >= p15["macd_hist"])
-    macd_short = (c15["macd"] < c15["macd_sig"]) and (c15["macd_hist"] <= p15["macd_hist"])
+    trigger_long = ema_cross_long or sr_break_long or ema_push_long
+    trigger_short = ema_cross_short or sr_break_short or ema_push_short
 
-    # 6. Trend Filter: Fixed Supertrend YA EMA 50
+    # 4. MACD Momentum Confirmation
+    macd_long = c15["macd"] > c15["macd_sig"]
+    macd_short = c15["macd"] < c15["macd_sig"]
+
+    # 5. Trend Filter: Fixed Supertrend OR EMA 50
     trend_long = (c15["supertrend_dir"] == 1) or (c15["close"] > c15["ema50"])
     trend_short = (c15["supertrend_dir"] == -1) or (c15["close"] < c15["ema50"])
 
-    # Final Smart Balanced Confirmation
+    # Final Active Confirm
     long_confirmed = (
         trigger_long
         and macd_long
         and trend_long
         and c15["close"] > c15["open"]
-        and (48 <= c15["rsi"] <= 72)
+        and (46 <= c15["rsi"] <= 74)
     )
 
     short_confirmed = (
@@ -419,7 +418,7 @@ def analyze_pair(pair_name, yf_symbol):
         and macd_short
         and trend_short
         and c15["close"] < c15["open"]
-        and (28 <= c15["rsi"] <= 52)
+        and (26 <= c15["rsi"] <= 54)
     )
 
     if not long_confirmed and not short_confirmed:
@@ -434,6 +433,8 @@ def analyze_pair(pair_name, yf_symbol):
     triggers_used = []
     if (is_long and ema_cross_long) or (not is_long and ema_cross_short):
         triggers_used.append("EMA 9/15 Cross")
+    elif (is_long and ema_push_long) or (not is_long and ema_push_short):
+        triggers_used.append("EMA 9/15 Trend Bounce")
     if (is_long and sr_break_long) or (not is_long and sr_break_short):
         triggers_used.append("SR Channel(10) Breakout")
     setup_str = " + ".join(triggers_used)
@@ -450,10 +451,10 @@ def analyze_pair(pair_name, yf_symbol):
         score += 1.0
     if len(trend_used) == 2:
         score += 0.5
-    if c15["vol_ratio"] >= 1.3:
+    if c15["vol_ratio"] >= 1.2:
         score += 1.0
 
-    # FAST TARGET 1 HIT (0.85x ATR Quick Hit before market turns)
+    # FAST TARGET 1 HIT (0.85x ATR Quick Hit)
     if is_long:
         t1 = entry + (0.85 * atr)
         t2 = entry + (1.60 * atr)
@@ -505,7 +506,7 @@ def run_crypto_scan(state):
         time.sleep(0.05)
 
     if not candidates:
-        logging.info("No Smart Balanced confirmed setup right now.")
+        logging.info("No Active Smart Confirm setup right now.")
         return
 
     candidates.sort(key=lambda x: (-x["score"], -x["vol"]))

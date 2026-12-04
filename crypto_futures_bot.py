@@ -7,53 +7,52 @@ import yfinance as yf
 import requests
 
 # ==============================================================================
-# COINPULSE 360 BOT v6 (ULTRA-ADVANCE 24x7 CRYPTO CONFIRMED SCANNER)
-# Top 30 Crypto Coins | 10m + 15m + 20m | EMA 9/15 + SR Channel (10) + Candles
-# 3-Candle Catch-Up Logic + 4-Layer Smart Anti-Hunt Stop-Loss Engine
+# COINPULSE 360 BOT v7 (SMART BALANCED 24x7 CRYPTO SCANNER)
+# Top 30 Crypto Coins | 10m + 15m + 20m | EMA 9/15 + SR Channel + Momentum
+# Fixed Supertrend + 4-Layer Smart Anti-Hunt Stop-Loss Engine
 # ==============================================================================
 CFG = {
     "telegram_token": os.getenv("TELEGRAM_TOKEN", "9221211203:AAFTZf2XXYeUOKQm8rKda-oghMwxUtTgtcA").strip(),
     "telegram_chat_id": os.getenv("TELEGRAM_CHAT_ID", "8614440597").strip(),
     "state_file": "coinpulse_360_state.json",
-    "max_signals_per_run": 4,        # Ek baar ON hone par max 4 best signals
-    "cooldown_minutes": 45,          # Same coin par 45 min cooldown
-    "min_adx": 20.0,                 # Sideways market block
+    "max_signals_per_run": 3,        # Ek scan mein top 3 best signals
+    "cooldown_minutes": 35,          # Same coin par 35 min cooldown
+    "min_adx": 16.5,                 # Smooth trend filter (dead sideways block)
 }
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 
-# --- TOP 30 HIGH-LIQUIDITY CRYPTO PAIRS (USDT / USD) ---
 CRYPTO_PAIRS = {
-    "BTC-USD":   {"name": "BTC/USDT (BITCOIN)",      "tick": 1.0,      "dec": 2},
-    "ETH-USD":   {"name": "ETH/USDT (ETHEREUM)",     "tick": 0.1,      "dec": 2},
-    "SOL-USD":   {"name": "SOL/USDT (SOLANA)",       "tick": 0.01,     "dec": 2},
-    "BNB-USD":   {"name": "BNB/USDT (BINANCE)",      "tick": 0.1,      "dec": 2},
-    "XRP-USD":   {"name": "XRP/USDT (RIPPLE)",       "tick": 0.0001,   "dec": 4},
-    "DOGE-USD":  {"name": "DOGE/USDT (DOGECOIN)",    "tick": 0.00001,  "dec": 5},
-    "ADA-USD":   {"name": "ADA/USDT (CARDANO)",      "tick": 0.0001,   "dec": 4},
-    "AVAX-USD":  {"name": "AVAX/USDT (AVALANCHE)",   "tick": 0.01,     "dec": 2},
-    "LINK-USD":  {"name": "LINK/USDT (CHAINLINK)",   "tick": 0.01,     "dec": 2},
-    "DOT-USD":   {"name": "DOT/USDT (POLKADOT)",     "tick": 0.001,    "dec": 3},
-    "TRX-USD":   {"name": "TRX/USDT (TRON)",         "tick": 0.0001,   "dec": 4},
-    "TON-USD":   {"name": "TON/USDT (TONCOIN)",      "tick": 0.001,    "dec": 3},
-    "SHIB-USD":  {"name": "SHIB/USDT (SHIBA INU)",   "tick": 0.0000001,"dec": 7},
-    "LTC-USD":   {"name": "LTC/USDT (LITECOIN)",     "tick": 0.01,     "dec": 2},
-    "BCH-USD":   {"name": "BCH/USDT (BITCOIN CASH)", "tick": 0.1,      "dec": 2},
-    "NEAR-USD":  {"name": "NEAR/USDT (NEAR)",        "tick": 0.001,    "dec": 3},
-    "UNI-USD":   {"name": "UNI/USDT (UNISWAP)",      "tick": 0.001,    "dec": 3},
-    "APT-USD":   {"name": "APT/USDT (APTOS)",        "tick": 0.001,    "dec": 3},
-    "SUI-USD":   {"name": "SUI/USDT (SUI)",          "tick": 0.0001,   "dec": 4},
-    "ICP-USD":   {"name": "ICP/USDT (INTERNET COMP)","tick": 0.001,    "dec": 3},
-    "XLM-USD":   {"name": "XLM/USDT (STELLAR)",      "tick": 0.0001,   "dec": 4},
-    "ATOM-USD":  {"name": "ATOM/USDT (COSMOS)",      "tick": 0.001,    "dec": 3},
-    "ETC-USD":   {"name": "ETC/USDT (ETH CLASSIC)",  "tick": 0.01,     "dec": 2},
-    "FIL-USD":   {"name": "FIL/USDT (FILECOIN)",     "tick": 0.001,    "dec": 3},
-    "HBAR-USD":  {"name": "HBAR/USDT (HEDERA)",      "tick": 0.0001,   "dec": 4},
-    "ARB-USD":   {"name": "ARB/USDT (ARBITRUM)",     "tick": 0.0001,   "dec": 4},
-    "OP-USD":    {"name": "OP/USDT (OPTIMISM)",      "tick": 0.0001,   "dec": 4},
-    "INJ-USD":   {"name": "INJ/USDT (INJECTIVE)",    "tick": 0.01,     "dec": 2},
-    "RENDER-USD":{"name": "RENDER/USDT (RENDER)",    "tick": 0.001,    "dec": 3},
-    "PEPE-USD":  {"name": "PEPE/USDT (PEPE)",        "tick": 0.0000001,"dec": 7},
+    "BTC-USD":    {"name": "BTC/USDT (BITCOIN)",       "tick": 1.0,       "dec": 2},
+    "ETH-USD":    {"name": "ETH/USDT (ETHEREUM)",      "tick": 0.1,       "dec": 2},
+    "SOL-USD":    {"name": "SOL/USDT (SOLANA)",        "tick": 0.01,      "dec": 2},
+    "BNB-USD":    {"name": "BNB/USDT (BINANCE)",       "tick": 0.1,       "dec": 2},
+    "XRP-USD":    {"name": "XRP/USDT (RIPPLE)",        "tick": 0.0001,    "dec": 4},
+    "DOGE-USD":   {"name": "DOGE/USDT (DOGECOIN)",     "tick": 0.00001,   "dec": 5},
+    "ADA-USD":    {"name": "ADA/USDT (CARDANO)",       "tick": 0.0001,    "dec": 4},
+    "AVAX-USD":   {"name": "AVAX/USDT (AVALANCHE)",    "tick": 0.01,      "dec": 2},
+    "LINK-USD":   {"name": "LINK/USDT (CHAINLINK)",    "tick": 0.01,      "dec": 2},
+    "DOT-USD":    {"name": "DOT/USDT (POLKADOT)",      "tick": 0.001,     "dec": 3},
+    "TRX-USD":    {"name": "TRX/USDT (TRON)",          "tick": 0.0001,    "dec": 4},
+    "TON-USD":    {"name": "TON/USDT (TONCOIN)",       "tick": 0.001,     "dec": 3},
+    "SHIB-USD":   {"name": "SHIB/USDT (SHIBA INU)",    "tick": 0.0000001, "dec": 7},
+    "LTC-USD":    {"name": "LTC/USDT (LITECOIN)",      "tick": 0.01,      "dec": 2},
+    "BCH-USD":    {"name": "BCH/USDT (BITCOIN CASH)",  "tick": 0.1,       "dec": 2},
+    "NEAR-USD":   {"name": "NEAR/USDT (NEAR)",         "tick": 0.001,     "dec": 3},
+    "UNI-USD":    {"name": "UNI/USDT (UNISWAP)",       "tick": 0.001,     "dec": 3},
+    "APT-USD":    {"name": "APT/USDT (APTOS)",         "tick": 0.001,     "dec": 3},
+    "SUI-USD":    {"name": "SUI/USDT (SUI)",           "tick": 0.0001,    "dec": 4},
+    "ICP-USD":    {"name": "ICP/USDT (INTERNET COMP)", "tick": 0.001,     "dec": 3},
+    "XLM-USD":    {"name": "XLM/USDT (STELLAR)",       "tick": 0.0001,    "dec": 4},
+    "ATOM-USD":   {"name": "ATOM/USDT (COSMOS)",       "tick": 0.001,     "dec": 3},
+    "ETC-USD":    {"name": "ETC/USDT (ETH CLASSIC)",   "tick": 0.01,      "dec": 2},
+    "FIL-USD":    {"name": "FIL/USDT (FILECOIN)",      "tick": 0.001,     "dec": 3},
+    "HBAR-USD":   {"name": "HBAR/USDT (HEDERA)",       "tick": 0.0001,    "dec": 4},
+    "ARB-USD":    {"name": "ARB/USDT (ARBITRUM)",      "tick": 0.0001,    "dec": 4},
+    "OP-USD":     {"name": "OP/USDT (OPTIMISM)",       "tick": 0.0001,    "dec": 4},
+    "INJ-USD":    {"name": "INJ/USDT (INJECTIVE)",     "tick": 0.01,      "dec": 2},
+    "RENDER-USD": {"name": "RENDER/USDT (RENDER)",     "tick": 0.001,     "dec": 3},
+    "PEPE-USD":   {"name": "PEPE/USDT (PEPE)",         "tick": 0.0000001, "dec": 7},
 }
 
 
@@ -78,7 +77,7 @@ def save_state(state):
 
 def send_telegram(msg):
     print(msg)
-    if not CFG["telegram_token"] or "YOUR_CRYPTO" in CFG["telegram_token"]:
+    if not CFG["telegram_token"]:
         print("Error: TELEGRAM_TOKEN missing!")
         return
     url = f"https://api.telegram.org/bot{CFG['telegram_token']}/sendMessage"
@@ -94,7 +93,7 @@ def send_telegram(msg):
 
 
 def add_indicators(df):
-    c, h, l, o = df["Close"], df["High"], df["Low"], df["Open"]
+    c, h, l = df["Close"], df["High"], df["Low"]
 
     # EMA 9, 15, 20, 50
     df["ema9"] = c.ewm(span=9, adjust=False).mean()
@@ -127,35 +126,36 @@ def add_indicators(df):
     dx = 100 * (pdi - mdi).abs() / (pdi + mdi).replace(0, 1e-9)
     df["adx"] = dx.ewm(alpha=1/14, adjust=False).mean()
 
-    # Supertrend (10, 3)
+    # Fixed Supertrend (10, 3)
     atr10 = tr.ewm(alpha=1/10, adjust=False).mean()
     hl2 = (h + l) / 2.0
-    upper_band = hl2 + (3.0 * atr10)
-    lower_band = hl2 - (3.0 * atr10)
-    st_dir = [1] * len(df)
+    ub = (hl2 + 3.0 * atr10).values.copy()
+    lb = (hl2 - 3.0 * atr10).values.copy()
+    close_vals = c.values
+    st_dir = np.ones(len(df), dtype=int)
+
     for i in range(1, len(df)):
-        if c.iloc[i] > upper_band.iloc[i - 1]:
+        if close_vals[i - 1] > lb[i - 1]:
+            lb[i] = max(lb[i], lb[i - 1])
+        if close_vals[i - 1] < ub[i - 1]:
+            ub[i] = min(ub[i], ub[i - 1])
+
+        if close_vals[i] > ub[i - 1]:
             st_dir[i] = 1
-        elif c.iloc[i] < lower_band.iloc[i - 1]:
+        elif close_vals[i] < lb[i - 1]:
             st_dir[i] = -1
         else:
             st_dir[i] = st_dir[i - 1]
-            if st_dir[i] == 1 and lower_band.iloc[i] < lower_band.iloc[i - 1]:
-                lower_band.iloc[i] = lower_band.iloc[i - 1]
-            if st_dir[i] == -1 and upper_band.iloc[i] > upper_band.iloc[i - 1]:
-                upper_band.iloc[i] = upper_band.iloc[i - 1]
+
     df["supertrend"] = st_dir
     return df
 
 
-# ==============================================================================
-# CANDLESTICK PATTERN DETECTOR (ENGULFING, HAMMER, SHOOTING STAR, MARUBOZU)
-# ==============================================================================
 def detect_candle_pattern(df):
-    curr = df.iloc[-2]  # Last completed candle
+    curr = df.iloc[-2]
     prev = df.iloc[-3]
 
-    o1, h1, l1, c1 = float(prev["Open"]), float(prev["High"]), float(prev["Low"]), float(prev["Close"])
+    o1, c1 = float(prev["Open"]), float(prev["Close"])
     o2, h2, l2, c2 = float(curr["Open"]), float(curr["High"]), float(curr["Low"]), float(curr["Close"])
 
     body2 = abs(c2 - o2)
@@ -163,54 +163,43 @@ def detect_candle_pattern(df):
     upper_wick2 = h2 - max(o2, c2)
     lower_wick2 = min(o2, c2) - l2
 
-    bull_pattern = None
-    bear_pattern = None
+    bull_pattern, bear_pattern = None, None
 
-    # Bullish Patterns
     if (c1 < o1) and (c2 > o2) and (c2 >= o1) and (o2 <= c1):
-        bull_pattern = "BULLISH ENGULFING CANDLE 🕯️🟢"
-    elif (lower_wick2 >= 2.0 * body2) and (upper_wick2 <= 0.35 * body2) and (c2 > o2):
-        bull_pattern = "BULLISH HAMMER REJECTION 🔨🟢"
-    elif (c2 > o2) and (body2 >= 0.72 * full_range2):
-        bull_pattern = "STRONG BULLISH MARUBOZU 💪🟢"
+        bull_pattern = "BULLISH ENGULFING 🕯️🟢"
+    elif (lower_wick2 >= 1.8 * body2) and (upper_wick2 <= 0.4 * body2) and (c2 > o2):
+        bull_pattern = "BULLISH HAMMER 🔨🟢"
+    elif (c2 > o2) and (body2 >= 0.68 * full_range2):
+        bull_pattern = "STRONG BULLISH CANDLE 💪🟢"
 
-    # Bearish Patterns
     if (c1 > o1) and (c2 < o2) and (c2 <= o1) and (o2 >= c1):
-        bear_pattern = "BEARISH ENGULFING CANDLE 🕯️🔴"
-    elif (upper_wick2 >= 2.0 * body2) and (lower_wick2 <= 0.35 * body2) and (c2 < o2):
-        bear_pattern = "SHOOTING STAR REJECTION 🌠🔴"
-    elif (c2 < o2) and (body2 >= 0.72 * full_range2):
-        bear_pattern = "STRONG BEARISH MARUBOZU 💪🔴"
+        bear_pattern = "BEARISH ENGULFING 🕯️🔴"
+    elif (upper_wick2 >= 1.8 * body2) and (lower_wick2 <= 0.4 * body2) and (c2 < o2):
+        bear_pattern = "SHOOTING STAR 🌠🔴"
+    elif (c2 < o2) and (body2 >= 0.68 * full_range2):
+        bear_pattern = "STRONG BEARISH CANDLE 💪🔴"
 
     return bull_pattern, bear_pattern
 
 
-# ==============================================================================
-# 4-LAYER SMART ANTI-HUNT STOP-LOSS ENGINE (RETAIL SL ZONE PROTECTION)
-# ==============================================================================
 def calc_crypto_anti_hunt_sl(df, df_daily, entry, side, atr, dec, tick):
     if pd.isna(atr) or atr <= 0:
         atr = entry * 0.005
 
-    # Layer 1: Pichhli 15 candles ke Retail Swing High/Low SL zones
     swing_low = float(df["Low"].iloc[-17:-2].min())
     swing_high = float(df["High"].iloc[-17:-2].max())
-
-    # Layer 2: SR Channel (10) Support & Resistance Zones
     sr_lookback = df.iloc[-12:-2]
     res_top = float(sr_lookback["High"].max())
     sup_bot = float(sr_lookback["Low"].min())
 
-    # Layer 3: Previous Day High (PDH) & Previous Day Low (PDL) Liquidity Zones
     pdh = float(df_daily["High"].iloc[-2]) if df_daily is not None and len(df_daily) >= 2 else None
     pdl = float(df_daily["Low"].iloc[-2]) if df_daily is not None and len(df_daily) >= 2 else None
 
     if side == "BUY":
         retail_floor = min(swing_low, sup_bot)
-        raw_sl = min(retail_floor - (0.85 * atr), entry - (1.40 * atr))
-        if pdl and abs(raw_sl - pdl) < (0.60 * atr):
-            raw_sl = min(raw_sl, pdl - (0.45 * atr))
-        # Layer 4: Round Number / Liquidation Sweep Buffer
+        raw_sl = min(retail_floor - (0.75 * atr), entry - (1.30 * atr))
+        if pdl and abs(raw_sl - pdl) < (0.55 * atr):
+            raw_sl = min(raw_sl, pdl - (0.40 * atr))
         raw_sl -= (3 * tick)
         sl = round(raw_sl, dec)
         risk = max(entry - sl, 0.8 * atr)
@@ -222,9 +211,9 @@ def calc_crypto_anti_hunt_sl(df, df_daily, entry, side, atr, dec, tick):
             sl_reason += f" | PDL ({round(pdl, dec)}) Safe"
     else:
         retail_ceil = max(swing_high, res_top)
-        raw_sl = max(retail_ceil + (0.85 * atr), entry + (1.40 * atr))
-        if pdh and abs(raw_sl - pdh) < (0.60 * atr):
-            raw_sl = max(raw_sl, pdh + (0.45 * atr))
+        raw_sl = max(retail_ceil + (0.75 * atr), entry + (1.30 * atr))
+        if pdh and abs(raw_sl - pdh) < (0.55 * atr):
+            raw_sl = max(raw_sl, pdh + (0.40 * atr))
         raw_sl += (3 * tick)
         sl = round(raw_sl, dec)
         risk = max(sl - entry, 0.8 * atr)
@@ -240,16 +229,13 @@ def calc_crypto_anti_hunt_sl(df, df_daily, entry, side, atr, dec, tick):
     return sl, t1, t2, t3, sl_pct, t1_pct, sl_reason
 
 
-# ==============================================================================
-# TIMEFRAME SCANNER WITH 3-CANDLE CATCH-UP (GAP MEIN BANA SIGNAL MISS NAHI HOGA)
-# ==============================================================================
 def scan_tf_catchup(df, df_daily, meta, tf_label):
     if df is None or len(df) < 55:
         return None
 
     df = add_indicators(df.copy())
-    curr = df.iloc[-2]         # Latest closed candle
-    recent_3 = df.iloc[-4:-1]  # Last 3 closed candles (Catch-Up Window)
+    curr = df.iloc[-2]
+    recent_3 = df.iloc[-4:-1]
     sr_zone = df.iloc[-12:-2]
 
     res_top = float(sr_zone["High"].max())
@@ -268,7 +254,6 @@ def scan_tf_catchup(df, df_daily, meta, tf_label):
     if adx < CFG["min_adx"]:
         return None
 
-    # 3-Candle Catch-Up: Pichhli 3 candles mein EMA 9/15 cross ya SR break hua ho
     bull_cross_catchup = (recent_3["ema9"] <= recent_3["ema15"]).any() and (ema9 > ema15)
     bear_cross_catchup = (recent_3["ema9"] >= recent_3["ema15"]).any() and (ema9 < ema15)
     res_break = price > res_top
@@ -280,9 +265,9 @@ def scan_tf_catchup(df, df_daily, meta, tf_label):
     trigger_notes = []
     score = 0
 
-    # CONFIRMED BUY CHECK
-    if (ema9 > ema15) and (bull_cross_catchup or res_break) and (price > ema50) and (st == 1) and (macd_h > 0):
-        if 48 <= rsi <= 75:
+    # SMART BALANCED BUY: EMA 9/15 Cross ya SR Breakout + Momentum (MACD > 0 & RSI 45-76)
+    if (ema9 > ema15) and (bull_cross_catchup or res_break) and (macd_h > 0) and (45 <= rsi <= 76):
+        if (st == 1) or (price > ema50):
             side = "BUY"
             if res_break:
                 trigger_notes.append("SR Resistance Breakout 🚀")
@@ -290,11 +275,12 @@ def scan_tf_catchup(df, df_daily, meta, tf_label):
                 trigger_notes.append("EMA 9/15 Bullish Cross ⚡")
             if bull_candle:
                 trigger_notes.append(bull_candle)
-            score = int(min(100, 76 + (adx - 20) + (8 if bull_candle else 0) + (8 if res_break else 0)))
+            bonus = (8 if (st == 1 and price > ema50) else 0) + (6 if bull_candle else 0) + (6 if res_break else 0)
+            score = int(min(100, 74 + (adx - 16) + bonus))
 
-    # CONFIRMED SELL CHECK
-    elif (ema9 < ema15) and (bear_cross_catchup or sup_break) and (price < ema50) and (st == -1) and (macd_h < 0):
-        if 25 <= rsi <= 52:
+    # SMART BALANCED SELL: EMA 9/15 Cross ya SR Breakdown + Momentum (MACD < 0 & RSI 24-55)
+    elif (ema9 < ema15) and (bear_cross_catchup or sup_break) and (macd_h < 0) and (24 <= rsi <= 55):
+        if (st == -1) or (price < ema50):
             side = "SELL"
             if sup_break:
                 trigger_notes.append("SR Support Breakdown 📉")
@@ -302,7 +288,8 @@ def scan_tf_catchup(df, df_daily, meta, tf_label):
                 trigger_notes.append("EMA 9/15 Bearish Cross ⚡")
             if bear_candle:
                 trigger_notes.append(bear_candle)
-            score = int(min(100, 76 + (adx - 20) + (8 if bear_candle else 0) + (8 if sup_break else 0)))
+            bonus = (8 if (st == -1 and price < ema50) else 0) + (6 if bear_candle else 0) + (6 if sup_break else 0)
+            score = int(min(100, 74 + (adx - 16) + bonus))
 
     if not side:
         return None
@@ -379,9 +366,6 @@ def analyze_crypto_pair(ticker, meta, state, now_ts):
         return None
 
 
-# ==============================================================================
-# MASTER CONTROLLER: 24x7 ON HOTE HI SAARE 30 COINS SCAN -> SEND -> SAVE -> OFF
-# ==============================================================================
 def run_crypto_bot():
     ist = now_ist()
     state = load_state()
@@ -403,7 +387,7 @@ def run_crypto_bot():
         msg = (
             f"🪙 <b>COINPULSE 360 SIGNAL: {s['pair_name']} ({side_icon})</b>\n"
             f"⏱️ <b>Confirmed Timeframe:</b> <b>{s['tf_badge']}</b>\n"
-            f"⭐ <b>Setup Score:</b> {s['score']}/100 (3-Candle Catch-Up ✅)\n"
+            f"⭐ <b>Setup Score:</b> {s['score']}/100 (Smart Balanced ✅)\n"
             f"⚡ <b>Confirmation:</b> {s['triggers']}\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n"
             f"🎯 <b>Entry Price:</b> <b>${s['entry']}</b>\n"
@@ -414,7 +398,7 @@ def run_crypto_bot():
             f"✅ <b>Target 3:</b> <b>${s['t3']}</b>\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n"
             f"🧱 <b>SR Channel (10):</b> Res {s['res_zone']} | Sup {s['sup_zone']}\n"
-            f"📊 <b>Tech Strength:</b> ADX {s['adx']} | RSI {s['rsi']} | Supertrend ✅ | MACD ✅\n"
+            f"📊 <b>Tech Strength:</b> ADX {s['adx']} | RSI {s['rsi']} | MACD ✅\n"
             f"⏰ <b>Scan Time:</b> {ist:%d-%b %I:%M %p IST}"
         )
         send_telegram(msg)

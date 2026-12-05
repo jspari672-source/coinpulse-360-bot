@@ -18,8 +18,8 @@ import requests
 
 BASE_DIR = Path(__file__).resolve().parent
 
-TOKEN = os.getenv("TELEGRAM_TOKEN", "").strip()
-CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+TOKEN = os.getenv("TELEGRAM_TOKEN", "9221211203:AAFTZf2XXYeUOKQm8rKda-oghMwxUtTgtcA").strip()
+CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "8614440597").strip()
 
 STATE_FILE = BASE_DIR / "crypto_state.json"
 IST = timezone(timedelta(hours=5, minutes=30))

@@ -1,4 +1,4 @@
-Name: CoinPulse 360
+name: CoinPulse 360
 
 on:
   schedule:

@@ -18,8 +18,8 @@ import requests
 
 BASE_DIR = Path(__file__).resolve().parent
 
-TOKEN = os.getenv("TELEGRAM_TOKEN", "9221211203:AAFTZf2XXYeUOKQm8rKda-oghMwxUtTgtcA").strip()
-CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "8614440597").strip()
+TOKEN = os.getenv("TELEGRAM_TOKEN", "").strip()
+CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 
 STATE_FILE = BASE_DIR / "crypto_state.json"
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -159,6 +159,7 @@ def is_in_cooldown(state, pair):
 def send_telegram(message):
     print(message)
     if not TOKEN or not CHAT_ID:
+        logging.warning("Telegram TOKEN ya CHAT_ID missing hai!")
         return
     url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
     try:
@@ -173,8 +174,59 @@ def send_telegram(message):
 
 
 # ========================================================
-# DUAL DATA ENGINE: BINANCE REAL-TIME + YAHOO BACKUP
+# MULTI-EXCHANGE DATA ENGINE: KUCOIN + OKX + BINANCE + YAHOO
 # ========================================================
+
+def fetch_kucoin_klines(symbol, limit=150):
+    try:
+        base = symbol.replace("1000SATS", "SATS").replace("USDT", "")
+        kc_sym = f"{base}-USDT"
+        end_at = int(time.time())
+        start_at = end_at - (limit * 15 * 60)
+        r = requests.get(
+            "https://api.kucoin.com/api/v1/market/candles",
+            params={"type": "15min", "symbol": kc_sym, "startAt": start_at, "endAt": end_at},
+            timeout=6
+        )
+        if r.status_code != 200:
+            return None, None
+        raw = r.json().get("data", [])
+        if not raw or len(raw) < 60:
+            return None, None
+        raw = list(reversed(raw))
+        df = pd.DataFrame(raw, columns=["time", "open", "close", "high", "low", "volume", "turnover"])
+        for col in ["open", "high", "low", "close", "volume"]:
+            df[col] = df[col].astype(float)
+        df = df[["open", "high", "low", "close", "volume"]].iloc[:-1]
+        return df.reset_index(drop=True), "KuCoin Live"
+    except Exception:
+        return None, None
+
+
+def fetch_okx_klines(symbol, limit=150):
+    try:
+        base = symbol.replace("1000SATS", "SATS").replace("USDT", "")
+        okx_sym = f"{base}-USDT"
+        r = requests.get(
+            "https://www.okx.com/api/v5/market/candles",
+            params={"instId": okx_sym, "bar": "15m", "limit": str(limit)},
+            timeout=6
+        )
+        if r.status_code != 200:
+            return None, None
+        raw = r.json().get("data", [])
+        if not raw or len(raw) < 60:
+            return None, None
+        raw = list(reversed(raw))
+        df = pd.DataFrame(raw, columns=["ts", "open", "high", "low", "close", "vol", "volCcy", "volCcyQuote", "confirm"])
+        df = df.rename(columns={"vol": "volume"})
+        for col in ["open", "high", "low", "close", "volume"]:
+            df[col] = df[col].astype(float)
+        df = df[["open", "high", "low", "close", "volume"]].iloc[:-1]
+        return df.reset_index(drop=True), "OKX Live"
+    except Exception:
+        return None, None
+
 
 def fetch_binance_klines(symbol, interval="15m", limit=150):
     endpoints = [
@@ -186,7 +238,7 @@ def fetch_binance_klines(symbol, interval="15m", limit=150):
             r = requests.get(
                 url,
                 params={"symbol": symbol, "interval": interval, "limit": limit},
-                timeout=8
+                timeout=5
             )
             if r.status_code != 200:
                 continue
@@ -206,7 +258,7 @@ def fetch_binance_klines(symbol, interval="15m", limit=150):
     return None, None
 
 
-def fetch_yahoo_klines(yf_symbol, interval="15m", period="7d"):
+def fetch_yahoo_klines(yf_symbol, interval="15m", period="5d"):
     try:
         df = yf.download(
             yf_symbol,
@@ -235,10 +287,16 @@ def fetch_yahoo_klines(yf_symbol, interval="15m", period="7d"):
 
 
 def get_market_data(pair_name, yf_symbol, interval="15m"):
+    df, src = fetch_kucoin_klines(pair_name, limit=150)
+    if df is not None:
+        return df, src
+    df, src = fetch_okx_klines(pair_name, limit=150)
+    if df is not None:
+        return df, src
     df, src = fetch_binance_klines(pair_name, interval=interval, limit=150)
     if df is not None:
         return df, src
-    return fetch_yahoo_klines(yf_symbol, interval=interval, period="7d")
+    return fetch_yahoo_klines(yf_symbol, interval=interval, period="5d")
 
 
 # ========================================================
@@ -354,12 +412,10 @@ def detect_liquidity_sweep(df):
     sup = c1["sup_channel"]
     res = c1["res_channel"]
 
-    # Bullish Sweep: Wick broke below 10-candle support (SSL swept) & closed back above support
     bull_sweep = (
         ((c1["low"] < sup and c1["close"] > sup) or (c2["low"] < sup and c2["close"] > sup))
         and c1["close"] > c1["open"]
     )
-    # Bearish Sweep: Wick broke above 10-candle resistance (BSL swept) & closed back below resistance
     bear_sweep = (
         ((c1["high"] > res and c1["close"] < res) or (c2["high"] > res and c2["close"] < res))
         and c1["close"] < c1["open"]
@@ -405,14 +461,12 @@ def detect_fvg_retest(df):
         c1_fvg = df.iloc[idx - 2]
         c3_fvg = df.iloc[idx]
 
-        # Bullish FVG: Candle 3 Low > Candle 1 High
         if c3_fvg["low"] > c1_fvg["high"]:
             gap_low = c1_fvg["high"]
             gap_high = c3_fvg["low"]
             if c["low"] <= gap_high and c["close"] > gap_low and c["close"] > c["open"]:
                 bull_fvg = True
 
-        # Bearish FVG: Candle 3 High < Candle 1 Low
         if c3_fvg["high"] < c1_fvg["low"]:
             gap_high = c1_fvg["low"]
             gap_low = c3_fvg["high"]
@@ -432,7 +486,6 @@ def detect_fibo_golden_pocket(df):
     if swing_range <= 0:
         return False, False
 
-    # Bullish Fibo Pullback (uptrend retrace to 38.2% - 65% zone & bounce)
     fib_long_top = swing_high - (0.382 * swing_range)
     fib_long_bot = swing_high - (0.650 * swing_range)
     bull_fibo = (
@@ -442,7 +495,6 @@ def detect_fibo_golden_pocket(df):
         and c["close"] >= c["ema15"]
     )
 
-    # Bearish Fibo Pullback (downtrend retrace to 38.2% - 65% zone & reject)
     fib_short_bot = swing_low + (0.382 * swing_range)
     fib_short_top = swing_low + (0.650 * swing_range)
     bear_fibo = (
@@ -483,7 +535,7 @@ def analyze_pair(pair_name, yf_symbol):
     if any(pd.isna(c15[k]) for k in req):
         return None
 
-    # 1. Anti-FOMO / Over-Extended Candle Filter (No Chasing Random Candles)
+    # 1. Anti-FOMO / Over-Extended Candle Filter
     c_range = c15["high"] - c15["low"]
     c_body = abs(c15["close"] - c15["open"])
     if c_range <= 0 or (c_body / c_range) < 0.30:
@@ -514,14 +566,12 @@ def analyze_pair(pair_name, yf_symbol):
     trigger_short = ema_cross_short or sr_break_short or ema_push_short or smc_short
 
     # 4. Trend & Momentum Confirmation
-    # Note: Liquidity Sweep & Engulfing reversals can trigger early even before MACD crosses
     macd_long = (c15["macd"] > c15["macd_sig"]) or bull_sweep or bull_engulf
     macd_short = (c15["macd"] < c15["macd_sig"]) or bear_sweep or bear_engulf
 
     trend_long = (c15["supertrend_dir"] == 1) or (c15["close"] > c15["ema50"]) or bull_sweep
     trend_short = (c15["supertrend_dir"] == -1) or (c15["close"] < c15["ema50"]) or bear_sweep
 
-    # ADX > 14.5 (or SMC Sweep/Engulfing reversal)
     adx_ok = (c15["adx"] > 14.5) or bull_sweep or bear_sweep or bull_engulf or bear_engulf
     if not adx_ok:
         return None
@@ -589,85 +639,89 @@ def analyze_pair(pair_name, yf_symbol):
         score += 0.5
     if c15["vol_ratio"] >= 1.2:
         score += 0.5
+    score = min(score, 10.0)
+
+    # Confirmed Sniper Filter (Score >= 8.0)
+    if score < 8.0:
+        return None
 
     # FAST TARGET 1 HIT (0.85x ATR Quick Hit before market turns)
     if is_long:
         t1 = entry + (0.85 * atr)
-        t2 = entry + (1.60 * atr)
-        t3 = entry + (2.40 * atr)
-        sl = min(entry - 1.35 * atr, sup_lvl, float(c15["low"]) - 0.25 * atr)
+        t2 = entry + (1.65 * atr)
+        t3 = entry + (2.50 * atr)
+        sl = min(sup_lvl, entry - (1.15 * atr))
+        t1_pct = ((t1 - entry) / entry) * 100
+        sl_pct = ((entry - sl) / entry) * 100
     else:
         t1 = entry - (0.85 * atr)
-        t2 = entry - (1.60 * atr)
-        t3 = entry - (2.40 * atr)
-        sl = max(entry + 1.35 * atr, res_lvl, float(c15["high"]) + 0.25 * atr)
-
-    t1_pct = abs((t1 - entry) / entry) * 100
-    sl_pct = abs((entry - sl) / entry) * 100
+        t2 = entry - (1.65 * atr)
+        t3 = entry - (2.50 * atr)
+        sl = max(res_lvl, entry + (1.15 * atr))
+        t1_pct = ((entry - t1) / entry) * 100
+        sl_pct = ((sl - entry) / entry) * 100
 
     return {
         "pair": pair_name,
-        "direction": "LONG (BUY)" if is_long else "SHORT (SELL)",
         "is_long": is_long,
-        "score": round(min(score, 10.0), 1),
+        "direction": "BUY / LONG" if is_long else "SELL / SHORT",
+        "score": round(score, 1),
+        "vol_ratio": round(float(c15["vol_ratio"]), 2),
         "entry": format_price(entry),
         "t1": format_price(t1),
-        "t1_pct": round(t1_pct, 2),
         "t2": format_price(t2),
         "t3": format_price(t3),
         "sl": format_price(sl),
+        "t1_pct": round(t1_pct, 2),
         "sl_pct": round(sl_pct, 2),
         "setup_str": setup_str,
         "trend_str": trend_str,
-        "adx": round(float(c15["adx"]), 1),
-        "rsi": round(float(c15["rsi"]), 1),
-        "vol": round(float(c15["vol_ratio"]), 2),
-        "source": src,
-        "time": now_ist().strftime("%d-%m-%Y %I:%M %p IST")
+        "source": src
     }
 
 
-# ========================================================
-# PRO SMC UNLIMITED SCANNER (75+ COINDCX/COINSWITCH COINS)
-# ========================================================
-
 def run_crypto_scan(state):
+    time_str = now_ist().strftime("%I:%M %p IST")
     candidates = []
-    for pair_name, yf_sym in CRYPTO_PAIRS.items():
+    scanned = 0
+
+    for pair_name, yf_symbol in CRYPTO_PAIRS.items():
         if is_in_cooldown(state, pair_name):
             continue
-        sig = analyze_pair(pair_name, yf_sym)
+        scanned += 1
+        sig = analyze_pair(pair_name, yf_symbol)
         if sig:
             candidates.append(sig)
-        time.sleep(0.05)
+
+    logging.info("Scanned %d coins | Found %d confirmed signals", scanned, len(candidates))
 
     if not candidates:
-        logging.info("No Pro SMC / EMA confirmed setup right now.")
         return
 
-    # Sabse high-accuracy & high-volume signals pehle bhejega
-    candidates.sort(key=lambda x: (-x["score"], -x["vol"]))
+    # Sabse high-accuracy & high-volume signals pehle
+    candidates.sort(key=lambda x: (-x["score"], -x["vol_ratio"]))
 
-    for sig in candidates:
+    # Top 3 best signals per scan bhejein taaki spam na ho
+    for sig in candidates[:3]:
         state["daily_count"] += 1
         state["cooldowns"][sig["pair"]] = time.time()
 
         emoji = "🟢" if sig["is_long"] else "🔴"
         msg = (
-            f"{emoji} <b>PRO SMC FAST TARGET-1 SIGNAL #{state['daily_count']}</b>\n\n"
+            f"{emoji} <b>PRO SMC FAST TARGET-1 SIGNAL</b>\n\n"
             f"🪙 Pair: <b>{sig['pair']}</b> (CoinDCX / CoinSwitch)\n"
             f"📈 Action: <b>{sig['direction']}</b>\n"
-            f"⭐ Accuracy: <b>{sig['score']}/10</b> | Vol: <b>{sig['vol']}x</b>\n"
-            f"⚙️ Leverage: <b>3x - 5x Isolated</b>\n\n"
-            f"🎯 Entry: <b>${sig['entry']}</b>\n"
-            f"⚡ <b>FAST TARGET 1: ${sig['t1']} (+{sig['t1_pct']}%)</b>\n"
+            f"⭐ Accuracy: <b>{sig['score']}/10</b>\n"
+            f"⚙️ Leverage: <b>3x - 5x Isolated</b>\n"
+            f"🎯 Entry: <b>${sig['entry']}</b>\n\n"
+            f"⚡ <b>FAST TARGET 1: ${sig['t1']}</b> (+{sig['t1_pct']}%)\n"
             f"✅ Target 2: <b>${sig['t2']}</b>\n"
             f"✅ Target 3: <b>${sig['t3']}</b>\n"
             f"🛡️ Stop-Loss: <b>${sig['sl']}</b> (-{sig['sl_pct']}%)\n\n"
             f"📐 Setup: <b>{sig['setup_str']}</b>\n"
-            f"📊 Confirm: <b>{sig['trend_str']}</b> | ADX {sig['adx']} | RSI {sig['rsi']}\n"
-            f"📡 Data: {sig['source']} | ⏰ {sig['time']}\n\n"
-            f"💡 <i>Target 1 hit hote hi profit book karein ya SL Entry par lagayein!</i>"
+            f"📊 Confirm: <b>{sig['trend_str']}</b>\n"
+            f"📡 Data: {sig['source']} | ⏰ {time_str}\n"
+            f"💡 <i>Target 1 hit hote hi profit book karein!</i>"
         )
         send_telegram(msg)
 

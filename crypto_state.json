@@ -1,6 +1,6 @@
 {
-  "date": "2026-12-10",
-  "daily_count": 12,
+  "date": "2026-12-11",
+  "daily_count": 1,
   "cooldowns": {
     "STRKUSDT": 1796879712.7897184,
     "ARBUSDT": 1796816548.1680567,
@@ -15,7 +15,7 @@
     "MANAUSDT": 1796683060.1756802,
     "MKRUSDT": 1796446705.0657003,
     "EIGENUSDT": 1796737762.2561605,
-    "HMSTRUSDT": 1796446706.422902,
+    "HMSTRUSDT": 1796930612.3161802,
     "PYTHUSDT": 1796598327.8596869,
     "OPUSDT": 1796716435.3318372,
     "SOLUSDT": 1796879712.3025904,
@@ -58,5 +58,37 @@
     "WIFUSDT": 1796876301.5819833,
     "KAVAUSDT": 1796841895.3654928
   },
-  "last_update_id": null
+  "last_update_id": null,
+  "sl_hits": 0,
+  "open_trades": [
+    {
+      "pair": "HMSTRUSDT",
+      "yf_symbol": "HMSTR-USD",
+      "is_long": false,
+      "direction": "SELL / SHORT",
+      "score": 10.0,
+      "votes_count": 13,
+      "htf_bias": "BEAR",
+      "btc_bias": "BEAR",
+      "vol_ratio": 1.36,
+      "entry_num": 9.69e-05,
+      "t1_num": 9.651413139836176e-05,
+      "t2_num": 9.615237958432591e-05,
+      "t3_num": 9.576651098268767e-05,
+      "sl_num": 9.759938684046931e-05,
+      "entry": "0.00009690",
+      "t1": "0.00009651",
+      "t2": "0.00009615",
+      "t3": "0.00009577",
+      "sl": "0.00009760",
+      "t1_pct": 0.4,
+      "sl_pct": 0.72,
+      "setup_str": "SMC Engulfing OB + SMC FVG Retest",
+      "trend_str": "Supertrend & EMA 50",
+      "source": "KuCoin Live",
+      "hit1": false,
+      "hit2": false,
+      "ts": 1796930609.8036792
+    }
+  ]
 }

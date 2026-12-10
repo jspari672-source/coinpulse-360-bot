@@ -150,8 +150,18 @@ def load_state():
         return default_state
 
 
+def _json_safe(obj):
+    if isinstance(obj, np.bool_):
+        return bool(obj)
+    if isinstance(obj, np.integer):
+        return int(obj)
+    if isinstance(obj, np.floating):
+        return float(obj)
+    return str(obj)
+
+
 def save_state(state):
-    STATE_FILE.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    STATE_FILE.write_text(json.dumps(state, indent=2, default=_json_safe), encoding="utf-8")
 
 
 def is_in_cooldown(state, pair):
@@ -770,7 +780,7 @@ def analyze_pair(pair_name, yf_symbol, btc_ctx=None):
     if not adx_ok:
         return None
 
-    long_confirmed = (
+    long_confirmed = bool(
         trigger_long
         and len(bull_votes) >= MIN_14_VOTES
         and len(bull_votes) > len(bear_votes)
@@ -780,7 +790,7 @@ def analyze_pair(pair_name, yf_symbol, btc_ctx=None):
         and (42 <= c15["rsi"] <= 73)
     )
 
-    short_confirmed = (
+    short_confirmed = bool(
         trigger_short
         and len(bear_votes) >= MIN_14_VOTES
         and len(bear_votes) > len(bull_votes)
@@ -793,7 +803,7 @@ def analyze_pair(pair_name, yf_symbol, btc_ctx=None):
     if not long_confirmed and not short_confirmed:
         return None
 
-    is_long = long_confirmed
+    is_long = bool(long_confirmed)
 
     # 6. 1H Higher Timeframe (HTF) & BTC Trend Filter
     htf_bias = get_1h_htf_bias(df_15m)
@@ -845,7 +855,7 @@ def analyze_pair(pair_name, yf_symbol, btc_ctx=None):
         trend_used.append("SMC Reversal")
     trend_str = " & ".join(trend_used)
 
-    votes_count = len(bull_votes) if is_long else len(bear_votes)
+    votes_count = int(len(bull_votes) if is_long else len(bear_votes))
 
     # Confluence Accuracy Score (Top 14 Indicators + SMC + HTF)
     score = 7.5
@@ -890,31 +900,31 @@ def analyze_pair(pair_name, yf_symbol, btc_ctx=None):
     return {
         "pair": pair_name,
         "yf_symbol": yf_symbol,
-        "is_long": is_long,
+        "is_long": bool(is_long),
         "direction": "BUY / LONG" if is_long else "SELL / SHORT",
-        "score": round(score, 1),
-        "votes_count": votes_count,
+        "score": float(round(score, 1)),
+        "votes_count": int(votes_count),
         "htf_bias": htf_bias,
         "btc_bias": btc_bias,
-        "vol_ratio": round(float(c15["vol_ratio"]), 2),
-        "entry_num": entry,
-        "t1_num": t1,
-        "t2_num": t2,
-        "t3_num": t3,
-        "sl_num": sl,
+        "vol_ratio": float(round(float(c15["vol_ratio"]), 2)),
+        "entry_num": float(entry),
+        "t1_num": float(t1),
+        "t2_num": float(t2),
+        "t3_num": float(t3),
+        "sl_num": float(sl),
         "entry": format_price(entry),
         "t1": format_price(t1),
         "t2": format_price(t2),
         "t3": format_price(t3),
         "sl": format_price(sl),
-        "t1_pct": round(t1_pct, 2),
-        "sl_pct": round(sl_pct, 2),
+        "t1_pct": float(round(t1_pct, 2)),
+        "sl_pct": float(round(sl_pct, 2)),
         "setup_str": setup_str,
         "trend_str": trend_str,
         "source": src,
         "hit1": False,
         "hit2": False,
-        "ts": time.time()
+        "ts": float(time.time())
     }
 
 
@@ -934,7 +944,7 @@ def track_open_trades(state):
             remaining.append(tr)
             continue
 
-        is_long = tr["is_long"]
+        is_long = bool(tr["is_long"])
         tag = f"<b>{tr['pair']}</b> ({'LONG' if is_long else 'SHORT'})"
 
         # 24h Expiry Check

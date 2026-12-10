@@ -1,0 +1,57 @@
+{
+  "date": "2026-12-11",
+  "daily_losses": 0,
+  "total_signals": 2,
+  "wins": 0,
+  "losses": 0,
+  "cooldowns": {
+    "WOO/USDT": 1796932961.2958663,
+    "MEME/USDT": 1796932961.7747707
+  },
+  "open_trades": [
+    {
+      "symbol": "WOO/USDT",
+      "direction": "LONG",
+      "entry": 0.012617,
+      "sl": 0.012309663967978349,
+      "t1": 0.01279912505601283,
+      "t2": 0.012969867296024857,
+      "t3": 0.013151992352037687,
+      "t1_pct": 1.44,
+      "sl_pct": 2.44,
+      "score": 9.5,
+      "votes": 13,
+      "bias15": "BULL",
+      "smc_str": "Engulfing OB",
+      "funding": -0.000247,
+      "imbalance": 0.8778483121764634,
+      "source": "OKX",
+      "timestamp": 1796932959.553466,
+      "hit1": false,
+      "hit2": false,
+      "hit3": false
+    },
+    {
+      "symbol": "MEME/USDT",
+      "direction": "SHORT",
+      "entry": 0.0003588,
+      "sl": 0.0003613374225973945,
+      "t1": 0.00035729634216450696,
+      "t2": 0.0003558866629437322,
+      "t3": 0.0003543830051082392,
+      "t1_pct": 0.42,
+      "sl_pct": 0.71,
+      "score": 9.0,
+      "votes": 11,
+      "bias15": "BEAR",
+      "smc_str": "FVG Retest",
+      "funding": -0.000821,
+      "imbalance": 0.06596794660901444,
+      "source": "OKX",
+      "timestamp": 1796932950.6510077,
+      "hit1": false,
+      "hit2": false,
+      "hit3": false
+    }
+  ]
+}

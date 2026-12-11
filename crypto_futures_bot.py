@@ -13,9 +13,7 @@ import pandas as pd
 import requests
 
 # ============================================================
-# COINPULSE 360 PRO SMC - TOP-DOWN SNIPER EDITION
-# 1H + 30m + 15m Trend & Big Reversal Targets + 5m Sniper Entry
-# All 160+ A-Z CoinDCX/CoinSwitch Pairs
+# COINPULSE 360 PRO SMC - 15m + 30m TREND -> 5m SNIPER EDITION
 # ============================================================
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -29,78 +27,55 @@ IST = timezone(timedelta(hours=5, minutes=30))
 TIMEFRAME_SNIPER = "5m"
 TIMEFRAME_SWING = "15m"
 TIMEFRAME_MID = "30m"
-TIMEFRAME_HTF = "1h"
 
-MIN_SCORE = 8.4
-MAX_OPEN_TRADES = 5
-COOLDOWN_MINUTES = 180
-MAX_DAILY_LOSSES = 3
-EXPIRY_HOURS = 36
+MIN_SCORE = 8.0
+MAX_OPEN_TRADES = 10
+COOLDOWN_MINUTES = 90
+MAX_DAILY_LOSSES = 4
+EXPIRY_HOURS = 24
 
 SCAN_INTERVAL = 60
 
-# A-to-Z All CoinDCX & CoinSwitch Liquid USDT Pairs (Futures & Spot)
+# Active Liquid USDT Futures & Spot Pairs (CoinDCX / CoinSwitch)
 PAIRS = [
-    # 1000-Multiplier Meme / Micro Pairs (CoinDCX / CoinSwitch Futures Standard)
-    "1000BONK/USDT", "1000CAT/USDT", "1000FLOKI/USDT", "1000LUNC/USDT",
-    "1000PEPE/USDT", "1000RATS/USDT", "1000SATS/USDT", "1000SHIB/USDT",
-    "1000WHY/USDT", "1000X/USDT", "1000XEC/USDT",
-    # A
+    "1000BONK/USDT", "1000FLOKI/USDT", "1000LUNC/USDT", "1000PEPE/USDT",
+    "1000RATS/USDT", "1000SATS/USDT", "1000SHIB/USDT", "1000XEC/USDT",
     "AAVE/USDT", "ACE/USDT", "ACH/USDT", "ACT/USDT", "ADA/USDT", "AEVO/USDT",
     "AGLD/USDT", "AI/USDT", "ALGO/USDT", "ALICE/USDT", "ALPHA/USDT", "ALT/USDT",
     "ANKR/USDT", "APE/USDT", "API3/USDT", "APT/USDT", "AR/USDT", "ARB/USDT",
     "ARKM/USDT", "ASTR/USDT", "ATOM/USDT", "AUCTION/USDT", "AVAX/USDT", "AXL/USDT", "AXS/USDT",
-    # B
-    "BAKE/USDT", "BANANA/USDT", "BAND/USDT", "BAT/USDT", "BCH/USDT", "BEAMX/USDT",
+    "BANANA/USDT", "BAND/USDT", "BAT/USDT", "BCH/USDT", "BEAMX/USDT",
     "BEL/USDT", "BICO/USDT", "BIGTIME/USDT", "BLUR/USDT", "BNB/USDT", "BOME/USDT",
-    "BONK/USDT", "BRETT/USDT", "BSV/USDT", "BTC/USDT",
-    # C
+    "BRETT/USDT", "BSV/USDT", "BTC/USDT",
     "C98/USDT", "CAKE/USDT", "CATI/USDT", "CELO/USDT", "CELR/USDT", "CFX/USDT",
     "CHR/USDT", "CHZ/USDT", "CKB/USDT", "COMP/USDT", "CORE/USDT", "COTI/USDT",
     "CRV/USDT", "CTSI/USDT", "CYBER/USDT",
-    # D
-    "DASH/USDT", "DENT/USDT", "DOGE/USDT", "DOGS/USDT", "DOT/USDT", "DYDX/USDT", "DYM/USDT",
-    # E
+    "DASH/USDT", "DOGE/USDT", "DOGS/USDT", "DOT/USDT", "DYDX/USDT", "DYM/USDT",
     "EDU/USDT", "EGLD/USDT", "EIGEN/USDT", "ENA/USDT", "ENJ/USDT", "ENS/USDT",
-    "EOS/USDT", "ETC/USDT", "ETH/USDT", "ETHFI/USDT",
-    # F
-    "FET/USDT", "FIL/USDT", "FLOKI/USDT", "FLOW/USDT", "FTM/USDT", "FXS/USDT",
-    # G
+    "ETC/USDT", "ETH/USDT", "ETHFI/USDT",
+    "FET/USDT", "FIL/USDT", "FLOW/USDT", "FXS/USDT",
     "GALA/USDT", "GAS/USDT", "GLM/USDT", "GMT/USDT", "GMX/USDT", "GOAT/USDT",
     "GRASS/USDT", "GRT/USDT",
-    # H
-    "HBAR/USDT", "HIFI/USDT", "HIGH/USDT", "HMSTR/USDT", "HOOK/USDT", "HOT/USDT",
-    # I
+    "HBAR/USDT", "HIGH/USDT", "HMSTR/USDT", "HOOK/USDT", "HOT/USDT",
     "ICP/USDT", "ICX/USDT", "ID/USDT", "IMX/USDT", "INJ/USDT", "IO/USDT",
     "IOST/USDT", "IOTA/USDT", "IOTX/USDT",
-    # J
     "JASMY/USDT", "JTO/USDT", "JUP/USDT",
-    # K
-    "KAS/USDT", "KAVA/USDT", "KDA/USDT", "KNC/USDT", "KSM/USDT",
-    # L
+    "KAS/USDT", "KAVA/USDT", "KNC/USDT", "KSM/USDT",
     "LDO/USDT", "LINK/USDT", "LISTA/USDT", "LPT/USDT", "LQTY/USDT", "LRC/USDT",
     "LTC/USDT", "LUNA2/USDT",
-    # M
-    "MAGIC/USDT", "MANA/USDT", "MANTA/USDT", "MASK/USDT", "MATIC/USDT", "ME/USDT",
+    "MAGIC/USDT", "MANA/USDT", "MANTA/USDT", "MASK/USDT", "ME/USDT",
     "MEME/USDT", "METIS/USDT", "MEW/USDT", "MINA/USDT", "MKR/USDT", "MOODENG/USDT", "MOVE/USDT",
-    # N
     "NEAR/USDT", "NEIRO/USDT", "NEO/USDT", "NFP/USDT", "NOT/USDT", "NTRN/USDT",
-    # O
     "OM/USDT", "ONDO/USDT", "ONE/USDT", "ONT/USDT", "OP/USDT", "ORDI/USDT",
-    # P
-    "PENDLE/USDT", "PEOPLE/USDT", "PEPE/USDT", "PIXEL/USDT", "PNUT/USDT", "POL/USDT",
+    "PENDLE/USDT", "PEOPLE/USDT", "PIXEL/USDT", "PNUT/USDT", "POL/USDT",
     "POPCAT/USDT", "PORTAL/USDT", "PYTH/USDT",
-    # Q - R
     "QNT/USDT", "QTUM/USDT", "RARE/USDT", "RDNT/USDT", "RENDER/USDT", "REZ/USDT",
     "RLC/USDT", "ROSE/USDT", "RSR/USDT", "RUNE/USDT", "RVN/USDT",
-    # S
-    "SAGA/USDT", "SAND/USDT", "SCR/USDT", "SEI/USDT", "SFP/USDT", "SHIB/USDT",
+    "SAGA/USDT", "SAND/USDT", "SCR/USDT", "SEI/USDT", "SFP/USDT",
     "SKL/USDT", "SNX/USDT", "SOL/USDT", "SPELL/USDT", "SSV/USDT", "STORJ/USDT",
     "STRK/USDT", "STX/USDT", "SUI/USDT", "SUN/USDT", "SUPER/USDT", "SUSHI/USDT", "SXP/USDT",
-    # T
     "TAO/USDT", "THETA/USDT", "TIA/USDT", "TLM/USDT", "TON/USDT", "TRB/USDT",
     "TRU/USDT", "TRX/USDT", "TURBO/USDT", "TWT/USDT",
-    # U - V - W - X - Y - Z
     "UMA/USDT", "UNI/USDT", "USTC/USDT", "VANRY/USDT", "VET/USDT", "VIRTUAL/USDT",
     "W/USDT", "WIF/USDT", "WLD/USDT", "WOO/USDT", "XAI/USDT", "XLM/USDT",
     "XRP/USDT", "XTZ/USDT", "YFI/USDT", "YGG/USDT", "ZEC/USDT", "ZEN/USDT",
@@ -112,7 +87,6 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(message)s"
 )
 
-# Multi-Exchange Fallback (KuCoin -> OKX -> Binance)
 EXCHANGES = [
     ("KuCoin", ccxt.kucoinfutures({"enableRateLimit": True, "timeout": 12000})),
     ("OKX", ccxt.okx({"enableRateLimit": True, "timeout": 12000, "options": {"defaultType": "swap"}})),
@@ -205,7 +179,7 @@ def _map_symbol(ex_name, symbol):
     return symbol
 
 
-def fetch_ohlcv(symbol, timeframe, limit=100, preferred_ex=None):
+def fetch_ohlcv(symbol, timeframe, limit=90, preferred_ex=None):
     ordered = EXCHANGES
     if preferred_ex:
         ordered = [x for x in EXCHANGES if x[0] == preferred_ex] + [x for x in EXCHANGES if x[0] != preferred_ex]
@@ -214,7 +188,7 @@ def fetch_ohlcv(symbol, timeframe, limit=100, preferred_ex=None):
         try:
             mapped = _map_symbol(ex_name, symbol)
             raw = ex.fetch_ohlcv(mapped, timeframe=timeframe, limit=limit)
-            if not raw or len(raw) < 65:
+            if not raw or len(raw) < 60:
                 continue
 
             df = pd.DataFrame(raw, columns=[
@@ -225,7 +199,7 @@ def fetch_ohlcv(symbol, timeframe, limit=100, preferred_ex=None):
                 df[col] = pd.to_numeric(df[col], errors="coerce")
 
             df = df.iloc[:-1].dropna().reset_index(drop=True)
-            if len(df) >= 60:
+            if len(df) >= 55:
                 return df, ex_name
         except Exception:
             continue
@@ -244,8 +218,12 @@ def fetch_live_price(symbol):
     return None
 
 
-def fetch_orderbook(symbol):
-    for ex_name, ex in EXCHANGES:
+def fetch_orderbook(symbol, preferred_ex=None):
+    ordered = EXCHANGES
+    if preferred_ex:
+        ordered = [x for x in EXCHANGES if x[0] == preferred_ex] + [x for x in EXCHANGES if x[0] != preferred_ex]
+
+    for ex_name, ex in ordered:
         try:
             mapped = _map_symbol(ex_name, symbol)
             book = ex.fetch_order_book(mapped, limit=20)
@@ -264,8 +242,12 @@ def fetch_orderbook(symbol):
     return None
 
 
-def fetch_funding(symbol):
-    for ex_name, ex in EXCHANGES:
+def fetch_funding(symbol, preferred_ex=None):
+    ordered = EXCHANGES
+    if preferred_ex:
+        ordered = [x for x in EXCHANGES if x[0] == preferred_ex] + [x for x in EXCHANGES if x[0] != preferred_ex]
+
+    for ex_name, ex in ordered:
         try:
             mapped = _map_symbol(ex_name, symbol)
             result = ex.fetch_funding_rate(mapped)
@@ -323,8 +305,6 @@ def add_indicators(df):
 
     df["support_10"] = l.rolling(10).min().shift(1)
     df["resistance_10"] = h.rolling(10).max().shift(1)
-    df["demand_zone_50"] = l.rolling(50).min().shift(1)
-    df["supply_zone_50"] = h.rolling(50).max().shift(1)
 
     # Proper Supertrend (10, 3)
     hl2 = (h + l) / 2.0
@@ -379,11 +359,11 @@ def detect_5m_sniper(df5):
     c_body = abs(c.close - c.open)
     bull_engulf = (
         p_body > 0 and p.close < p.open and c.close > c.open and
-        c.open <= p.close and c.close >= p.open and c_body >= (1.1 * p_body)
+        c.open <= p.close and c.close >= p.open and c_body >= (1.05 * p_body)
     )
     bear_engulf = (
         p_body > 0 and p.close > p.open and c.close < c.open and
-        c.open >= p.close and c.close <= p.open and c_body >= (1.1 * p_body)
+        c.open >= p.close and c.close <= p.open and c_body >= (1.05 * p_body)
     )
 
     # 3. 5m Fair Value Gap (FVG) Bounce
@@ -400,8 +380,8 @@ def detect_5m_sniper(df5):
             bear_fvg = True
 
     # 4. 5m Swing Break of Structure (BOS)
-    swing_high = df5["high"].iloc[-22:-2].max()
-    swing_low = df5["low"].iloc[-22:-2].min()
+    swing_high = df5["high"].iloc[-20:-2].max()
+    swing_low = df5["low"].iloc[-20:-2].min()
     bull_bos = c.close > swing_high and p.close <= swing_high and c.close > c.open
     bear_bos = c.close < swing_low and p.close >= swing_low and c.close < c.open
 
@@ -430,9 +410,9 @@ def detect_5m_sniper(df5):
     }
 
 
-def get_htf_structure(df, lookback=30):
-    """15m / 30m / 1H Trend Direction + Major Supply/Demand Reversal Levels"""
-    if df is None or len(df) < 55:
+def get_htf_structure(df, lookback=35):
+    """15m / 30m Trend Direction + Major Supply/Demand Reversal Levels"""
+    if df is None or len(df) < 52:
         return "NEUTRAL", None, None, None
     c = df.iloc[-1]
     if pd.isna(c.ema21) or pd.isna(c.ema50) or pd.isna(c.atr):
@@ -449,20 +429,20 @@ def get_htf_structure(df, lookback=30):
     return "NEUTRAL", major_supply, major_demand, atr_val
 
 
-def market_filters(symbol, direction):
-    funding = fetch_funding(symbol)
-    book = fetch_orderbook(symbol)
+def market_filters(symbol, direction, preferred_ex=None):
+    funding = fetch_funding(symbol, preferred_ex)
+    book = fetch_orderbook(symbol, preferred_ex)
 
-    if direction == "LONG" and funding > 0.001:
+    if direction == "LONG" and funding > 0.0012:
         return False, funding, book
-    if direction == "SHORT" and funding < -0.001:
+    if direction == "SHORT" and funding < -0.0012:
         return False, funding, book
 
     if book is not None:
         imbalance = book["imbalance"]
-        if direction == "LONG" and imbalance < -0.25:
+        if direction == "LONG" and imbalance < -0.30:
             return False, funding, book
-        if direction == "SHORT" and imbalance > 0.25:
+        if direction == "SHORT" and imbalance > 0.30:
             return False, funding, book
 
     return True, funding, book
@@ -479,35 +459,32 @@ def format_price(price):
 
 
 # ============================================================
-# TOP-DOWN SNIPER ENGINE (1H + 30M + 15M TREND -> 5M SNIPER ENTRY)
+# 15M + 30M TREND -> 5M SNIPER ENGINE
 # ============================================================
 
 def analyze(symbol):
-    # Step 1: Pehle 15m, 30m, 1H ka bada rasta check karein
-    df15, src = fetch_ohlcv(symbol, TIMEFRAME_SWING, limit=90)
+    # Step 1: 15m aur 30m ka trend check karein
+    df15, src = fetch_ohlcv(symbol, TIMEFRAME_SWING, limit=80)
     if df15 is None:
         return None
 
-    df30, _ = fetch_ohlcv(symbol, TIMEFRAME_MID, limit=80, preferred_ex=src)
-    df1h, _ = fetch_ohlcv(symbol, TIMEFRAME_HTF, limit=80, preferred_ex=src)
-    if df30 is None or df1h is None:
+    df30, _ = fetch_ohlcv(symbol, TIMEFRAME_MID, limit=75, preferred_ex=src)
+    if df30 is None:
         return None
 
     df15 = add_indicators(df15)
     df30 = add_indicators(df30)
-    df1h = add_indicators(df1h)
 
-    bias15, sup15, dem15, atr15 = get_htf_structure(df15, lookback=45)
-    bias30, sup30, dem30, _ = get_htf_structure(df30, lookback=36)
-    bias1h, sup1h, dem1h, _ = get_htf_structure(df1h, lookback=30)
+    bias15, sup15, dem15, atr15 = get_htf_structure(df15, lookback=40)
+    bias30, sup30, dem30, _ = get_htf_structure(df30, lookback=32)
 
-    # Agar 15m + 30m + 1H teeno ek direction me nahi hain to turant skip (fast scan)
-    if not ((bias15 == "BULL" and bias30 == "BULL" and bias1h == "BULL") or
-            (bias15 == "BEAR" and bias30 == "BEAR" and bias1h == "BEAR")):
+    # 15m + 30m dono ek direction me hone chahiye
+    if not ((bias15 == "BULL" and bias30 == "BULL") or
+            (bias15 == "BEAR" and bias30 == "BEAR")):
         return None
 
-    # Step 2: Jab teeno bade timeframes confirm hon, tab 5m Sniper Entry pakdein
-    df5, _ = fetch_ohlcv(symbol, TIMEFRAME_SNIPER, limit=90, preferred_ex=src)
+    # Step 2: 5m Sniper Entry pakdein
+    df5, _ = fetch_ohlcv(symbol, TIMEFRAME_SNIPER, limit=80, preferred_ex=src)
     if df5 is None:
         return None
 
@@ -518,14 +495,14 @@ def analyze(symbol):
     if any(pd.isna(c5[x]) for x in required) or c5.atr <= 0 or atr15 is None or atr15 <= 0:
         return None
 
-    # 5m Anti-FOMO Filter (Move shuru hote hi sniper entry, bhaagti candle ke peeche nahi)
+    # 5m Anti-FOMO Filter
     candle_range = c5.high - c5.low
     candle_body = abs(c5.close - c5.open)
-    if candle_range <= 0 or (candle_body / candle_range) < 0.35:
+    if candle_range <= 0 or (candle_body / candle_range) < 0.30:
         return None
-    if candle_body > 2.2 * c5.atr:
+    if candle_body > 2.4 * c5.atr:
         return None
-    if abs(c5.close - c5.ema20) > 1.8 * c5.atr:
+    if abs(c5.close - c5.ema20) > 2.0 * c5.atr:
         return None
 
     smc5 = detect_5m_sniper(df5)
@@ -546,9 +523,9 @@ def analyze(symbol):
         c5.close > c5.ema50 and
         c5.supertrend_dir == 1 and
         c5.macd > c5.macd_signal and
-        (45 <= c5.rsi <= 68) and
-        c5.adx >= 16 and
-        c5.vol_ratio >= 1.15
+        (42 <= c5.rsi <= 70) and
+        c5.adx >= 14 and
+        c5.vol_ratio >= 1.05
     )
 
     short_sniper = (
@@ -558,69 +535,68 @@ def analyze(symbol):
         c5.close < c5.ema50 and
         c5.supertrend_dir == -1 and
         c5.macd < c5.macd_signal and
-        (32 <= c5.rsi <= 55) and
-        c5.adx >= 16 and
-        c5.vol_ratio >= 1.15
+        (30 <= c5.rsi <= 58) and
+        c5.adx >= 14 and
+        c5.vol_ratio >= 1.05
     )
 
     if not long_sniper and not short_sniper:
         return None
 
     direction = "LONG" if long_sniper else "SHORT"
-    allowed, funding, book = market_filters(symbol, direction)
+    allowed, funding, book = market_filters(symbol, direction, src)
     if not allowed:
         return None
 
     entry = float(c5.close)
     atr_5m = float(c5.atr)
 
-    # Step 3: 5m Sniper SL + 15m/30m/1H Bade Swing Targets (Reversal Wall Se Pehle)
+    # Step 3: 5m Sniper SL + Realistic Target 1, 2, 3 (Reversal Wall Se Pehle)
     if direction == "LONG":
-        walls = [w for w in [sup15, sup30, sup1h] if w is not None and w > entry]
-        reversal_wall = min(walls) if walls else (entry + 4.5 * atr15)
+        walls = [w for w in [sup15, sup30] if w is not None and w > entry]
+        reversal_wall = min(walls) if walls else (entry + 4.0 * atr15)
         room_to_wall = reversal_wall - entry
 
-        if room_to_wall < (1.40 * atr15):
+        if room_to_wall < (1.05 * atr15):
             return None
 
-        # Tight 5m Sniper SL (15m swing ke muqable chhota SL, lekin 5m noise ke bahar)
-        sl = max(entry - (2.2 * atr_5m), entry - (1.25 * atr15))
-        t1 = entry + (1.20 * atr15)
-        t2 = min(entry + (2.30 * atr15), reversal_wall - (0.25 * atr15))
-        t3 = min(entry + (3.50 * atr15), reversal_wall - (0.08 * atr15))
+        sl = max(entry - (2.2 * atr_5m), entry - (1.20 * atr15))
+        t1 = entry + (0.95 * atr15)
+        t2 = min(entry + (1.80 * atr15), reversal_wall - (0.20 * atr15))
+        t3 = min(entry + (2.75 * atr15), reversal_wall - (0.05 * atr15))
 
         if t2 <= t1:
-            t2 = entry + (1.85 * atr15)
+            t2 = entry + (1.50 * atr15)
         if t3 <= t2:
-            t3 = t2 + (0.85 * atr15)
+            t3 = t2 + (0.70 * atr15)
 
         t1_pct = ((t1 - entry) / entry) * 100
         t3_pct = ((t3 - entry) / entry) * 100
         sl_pct = ((entry - sl) / entry) * 100
     else:
-        floors = [f for f in [dem15, dem30, dem1h] if f is not None and f < entry]
-        reversal_wall = max(floors) if floors else (entry - 4.5 * atr15)
+        floors = [f for f in [dem15, dem30] if f is not None and f < entry]
+        reversal_wall = max(floors) if floors else (entry - 4.0 * atr15)
         room_to_wall = entry - reversal_wall
 
-        if room_to_wall < (1.40 * atr15):
+        if room_to_wall < (1.05 * atr15):
             return None
 
-        sl = min(entry + (2.2 * atr_5m), entry + (1.25 * atr15))
-        t1 = entry - (1.20 * atr15)
-        t2 = max(entry - (2.30 * atr15), reversal_wall + (0.25 * atr15))
-        t3 = max(entry - (3.50 * atr15), reversal_wall + (0.08 * atr15))
+        sl = min(entry + (2.2 * atr_5m), entry + (1.20 * atr15))
+        t1 = entry - (0.95 * atr15)
+        t2 = max(entry - (1.80 * atr15), reversal_wall + (0.20 * atr15))
+        t3 = max(entry - (2.75 * atr15), reversal_wall + (0.05 * atr15))
 
         if t2 >= t1:
-            t2 = entry - (1.85 * atr15)
+            t2 = entry - (1.50 * atr15)
         if t3 >= t2:
-            t3 = t2 - (0.85 * atr15)
+            t3 = t2 - (0.70 * atr15)
 
         t1_pct = ((entry - t1) / entry) * 100
         t3_pct = ((entry - t3) / entry) * 100
         sl_pct = ((sl - entry) / entry) * 100
 
-    # Bade target ki shart: T1 kam se kam +0.75% hona chahiye
-    if t1_pct < 0.75:
+    # Realistic T1 minimum (+0.45%)
+    if t1_pct < 0.45:
         return None
 
     smc_labels = []
@@ -635,15 +611,15 @@ def analyze(symbol):
     if smc5["ema_bull"] or smc5["ema_bear"]:
         smc_labels.append("5m EMA Bounce")
 
-    score = 8.5
+    score = 8.2
     if len(smc_labels) >= 2:
         score += 0.6
     if any([smc5["bull_sweep"], smc5["bear_sweep"], smc5["bull_engulf"], smc5["bear_engulf"]]):
+        score += 0.5
+    if c5.vol_ratio >= 1.30:
         score += 0.4
-    if c5.vol_ratio >= 1.40:
+    if room_to_wall >= (2.2 * atr15):
         score += 0.3
-    if room_to_wall >= (2.8 * atr15):
-        score += 0.2
     score = round(min(score, 10.0), 1)
 
     if score < MIN_SCORE:
@@ -696,7 +672,7 @@ def track_trades(state):
 
         if time.time() - trade["timestamp"] > EXPIRY_HOURS * 3600:
             state["open_trades"].remove(trade)
-            telegram(f"⏳ {tag}: 36h complete @ <b>${format_price(price)}</b> — Trade review/close karein.")
+            telegram(f"⏳ {tag}: 24h complete @ <b>${format_price(price)}</b> — Trade review/close karein.")
             continue
 
         sl_hit = price <= trade["sl"] if is_long else price >= trade["sl"]
@@ -771,7 +747,7 @@ def publish_signal(state, signal):
         f"{emoji} <b>COINPULSE 360 PRO SNIPER SIGNAL</b>\n\n"
         f"🪙 Pair: <b>{symbol}</b> (CoinDCX / CoinSwitch)\n"
         f"{action_line}\n"
-        f"⭐ Accuracy: <b>{signal['score']}/10</b> | 15m+30m+1H: <b>ALL {trend_dir}</b>\n"
+        f"⭐ Accuracy: <b>{signal['score']}/10</b> | 15m+30m: <b>ALL {trend_dir}</b>\n"
         f"⚙️ Leverage: <b>3x - 5x Isolated</b>\n"
         f"🎯 5m Sniper Entry: <b>${format_price(signal['entry'])}</b>\n\n"
         f"⚡ <b>TARGET 1: ${format_price(signal['t1'])}</b> (+{signal['t1_pct']}%)\n"
@@ -807,14 +783,14 @@ def run_scan(state):
         and (time.time() - state["cooldowns"].get(sym, 0)) >= COOLDOWN_MINUTES * 60
     ]
 
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         candidates = [sig for sig in pool.map(_safe_analyze, todo) if sig]
 
-    logging.info("Scanned %d A-Z pairs (15m+30m+1H -> 5m Sniper) | Found %d signals", len(todo), len(candidates))
+    logging.info("Scanned %d pairs (15m+30m -> 5m Sniper) | Found %d signals", len(todo), len(candidates))
 
     candidates.sort(key=lambda x: x["score"], reverse=True)
 
-    for signal in candidates[:2]:
+    for signal in candidates[:3]:
         if len(state["open_trades"]) >= MAX_OPEN_TRADES:
             break
         publish_signal(state, signal)
@@ -828,7 +804,7 @@ def main():
         save_state(state)
         return
 
-    telegram("🚀 <b>COINPULSE 360 PRO SNIPER BOT STARTED</b>")
+    telegram("🚀 <b>COINPULSE 360 PRO SNIPER BOT STARTED (15m+30m -> 5m)</b>")
     while True:
         try:
             if now().strftime("%Y-%m-%d") != state["date"]:

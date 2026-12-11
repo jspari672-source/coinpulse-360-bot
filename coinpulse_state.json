@@ -1,9 +1,7 @@
 {
-  "date": "2026-12-11",
-  "daily_losses": 4,
+  "date": "2026-12-12",
+  "daily_losses": 1,
   "total_signals": 8,
-  "wins": 3,
-  "losses": 4,
   "cooldowns": {
     "WOO/USDT": 1796932961.2958663,
     "MEME/USDT": 1796932961.7747707,
@@ -14,7 +12,30 @@
     "GLM/USDT": 1797008508.4667492,
     "DOT/USDT": 1797009884.332234
   },
-  "open_trades": [
+  "open_trades": [],
+  "closed_trades": [
+    {
+      "symbol": "BANANA/USDT",
+      "direction": "LONG",
+      "entry": 2.312,
+      "sl": 2.3297345709305777,
+      "t1": 2.3297345709305777,
+      "t2": 2.3332664061198787,
+      "t3": 2.3360666015299696,
+      "reversal_wall": 2.337,
+      "t1_pct": 0.77,
+      "t3_pct": 1.04,
+      "sl_pct": 0.97,
+      "score": 9.5,
+      "smc_str": "5m SMC Sweep + 5m Engulfing + 5m EMA Bounce",
+      "funding": 5e-05,
+      "imbalance": -0.04670614447926223,
+      "source": "KuCoin",
+      "timestamp": 1797008102.2815485,
+      "hit1": true,
+      "hit2": true,
+      "hit3": false
+    },
     {
       "symbol": "DOT/USDT",
       "direction": "LONG",
@@ -38,28 +59,6 @@
       "hit3": false
     }
   ],
-  "closed_trades": [
-    {
-      "symbol": "BANANA/USDT",
-      "direction": "LONG",
-      "entry": 2.312,
-      "sl": 2.3297345709305777,
-      "t1": 2.3297345709305777,
-      "t2": 2.3332664061198787,
-      "t3": 2.3360666015299696,
-      "reversal_wall": 2.337,
-      "t1_pct": 0.77,
-      "t3_pct": 1.04,
-      "sl_pct": 0.97,
-      "score": 9.5,
-      "smc_str": "5m SMC Sweep + 5m Engulfing + 5m EMA Bounce",
-      "funding": 5e-05,
-      "imbalance": -0.04670614447926223,
-      "source": "KuCoin",
-      "timestamp": 1797008102.2815485,
-      "hit1": true,
-      "hit2": true,
-      "hit3": false
-    }
-  ]
+  "wins": 3,
+  "losses": 4
 }

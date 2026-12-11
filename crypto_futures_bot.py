@@ -690,12 +690,15 @@ def track_trades(state):
                 telegram(f"❌ {tag}: SL HIT @ <b>${format_price(price)}</b> | Exit karein! (Aaj SL: {state['daily_losses']}/{MAX_DAILY_LOSSES})")
             continue
 
+        t1_pct = trade.get("t1_pct") or round(abs(trade["t1"] - trade["entry"]) / trade["entry"] * 100, 2)
+        t3_pct = trade.get("t3_pct") or round(abs(trade["t3"] - trade["entry"]) / trade["entry"] * 100, 2)
+
         t1_hit = price >= trade["t1"] if is_long else price <= trade["t1"]
         if not trade["hit1"] and t1_hit:
             trade["hit1"] = True
             trade["sl"] = trade["entry"]
             telegram(
-                f"⚡ {tag}: <b>TARGET 1 HIT (+{trade['t1_pct']}%) @ ${format_price(price)}</b>!\n"
+                f"⚡ {tag}: <b>TARGET 1 HIT (+{t1_pct}%) @ ${format_price(price)}</b>!\n"
                 f"💰 50% profit book karein aur SL ko Entry (<b>${format_price(trade['entry'])}</b>) par le aayein!"
             )
 
@@ -713,7 +716,7 @@ def track_trades(state):
             state["wins"] += 1
             state["open_trades"].remove(trade)
             telegram(
-                f"🏆 {tag}: <b>ALL TARGETS (T1, T2, T3 +{trade['t3_pct']}%) HIT @ ${format_price(price)}</b>!\n"
+                f"🏆 {tag}: <b>ALL TARGETS (T1, T2, T3 +{t3_pct}%) HIT @ ${format_price(price)}</b>!\n"
                 f"🎉 Reversal zone se pehle poora profit book karke exit karein!"
             )
 

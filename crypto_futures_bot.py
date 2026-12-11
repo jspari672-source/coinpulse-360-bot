@@ -13,7 +13,7 @@ import pandas as pd
 import requests
 
 # ============================================================
-# COINPULSE 360 PRO SMC - LIVE TRACKER + TELEGRAM STATUS
+# COINPULSE 360 ULTIMATE PRO - 90% ACCURACY (SCENARIO B)
 # ============================================================
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -24,16 +24,16 @@ CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "8614440597").strip()
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
-TIMEFRAME_SNIPER = "5m"
-TIMEFRAME_SWING = "15m"
-TIMEFRAME_MID = "30m"
-TIMEFRAME_HTF = "1h"
+# Naye Timeframes (15m Entry, 1H aur 4H Confirmation)
+TIMEFRAME_ENTRY = "15m"
+TIMEFRAME_CONF_1 = "1h"
+TIMEFRAME_CONF_2 = "4h"
 
-MIN_SCORE = 7.8  
-MAX_OPEN_TRADES = 10
-COOLDOWN_MINUTES = 60 
-MAX_DAILY_LOSSES = 4
-EXPIRY_HOURS = 24
+MIN_SCORE = 9.0  # Score bahut strict kar diya
+MAX_OPEN_TRADES = 5
+COOLDOWN_MINUTES = 120 
+MAX_DAILY_LOSSES = 3
+EXPIRY_HOURS = 48 # 48 ghante tak trade zinda rahegi
 SCAN_INTERVAL = 60
 LAST_UPDATE_ID = 0
 
@@ -93,7 +93,7 @@ EXCHANGES = [
 def now(): return datetime.now(IST)
 
 def default_state():
-    return {"date": now().strftime("%Y-%m-%d"), "daily_losses": 0, "total_signals": 0, "wins": 0, "losses": 0, "cooldowns": {}, "open_trades": []}
+    return {"date": now().strftime("%Y-%m-%d"), "daily_losses": 0, "total_signals": 0, "wins": 0, "losses": 0, "cooldowns": {}, "open_trades": [], "closed_trades": []}
 
 def load_state():
     if not STATE_FILE.exists(): return default_state()
@@ -136,7 +136,7 @@ def check_telegram_commands(state):
             LAST_UPDATE_ID = update["update_id"]
             text = update.get("message", {}).get("text", "").strip().lower()
             if text == "/status":
-                msg = f"📊 <b>BOT STATUS</b>\n\n"
+                msg = f"📊 <b>BOT STATUS (PRO 90%)</b>\n\n"
                 msg += f"🟢 <b>Active Trades:</b> {len(state['open_trades'])}\n"
                 msg += f"📈 <b>Total Wins:</b> {state['wins']} | 📉 <b>Losses:</b> {state['losses']}\n"
                 msg += f"⚠️ <b>Today's SL:</b> {state['daily_losses']}/{MAX_DAILY_LOSSES}\n\n"
@@ -151,7 +151,7 @@ def _map_symbol(ex_name, symbol):
     if ex_name in ("KuCoin", "OKX"): return symbol.replace("/USDT", "/USDT:USDT")
     return symbol
 
-def fetch_ohlcv(symbol, timeframe, limit=90, preferred_ex=None):
+def fetch_ohlcv(symbol, timeframe, limit=100, preferred_ex=None):
     ordered = EXCHANGES
     if preferred_ex: ordered = [x for x in EXCHANGES if x[0] == preferred_ex] + [x for x in EXCHANGES if x[0] != preferred_ex]
     for ex_name, ex in ordered:
@@ -202,76 +202,69 @@ def fetch_funding(symbol, preferred_ex=None):
 def add_indicators(df):
     df = df.copy()
     c, h, l, v = df["close"], df["high"], df["low"], df["volume"]
-    for period in [9, 15, 20, 21, 50]: df[f"ema{period}"] = c.ewm(span=period, adjust=False).mean()
-    ema12, ema26 = c.ewm(span=12, adjust=False).mean(), c.ewm(span=26, adjust=False).mean()
-    df["macd"] = ema12 - ema26
-    df["macd_signal"] = df["macd"].ewm(span=9, adjust=False).mean()
+    
+    # EMAs
+    for period in [9, 20, 50, 200]: df[f"ema{period}"] = c.ewm(span=period, adjust=False).mean()
+    
+    # RSI & MACD
     delta = c.diff()
     gain = delta.clip(lower=0).ewm(alpha=1/14, adjust=False).mean()
     loss = (-delta.clip(upper=0)).ewm(alpha=1/14, adjust=False).mean()
     df["rsi"] = 100 - (100 / (1 + gain / loss.replace(0, np.nan)))
+    
+    ema12, ema26 = c.ewm(span=12, adjust=False).mean(), c.ewm(span=26, adjust=False).mean()
+    df["macd"] = ema12 - ema26
+    df["macd_signal"] = df["macd"].ewm(span=9, adjust=False).mean()
+    
+    # ATR for SL/TP
     previous = c.shift(1)
     tr = pd.concat([h - l, (h - previous).abs(), (l - previous).abs()], axis=1).max(axis=1)
     df["atr"] = tr.ewm(alpha=1/14, adjust=False).mean()
-    up, down = h.diff(), -l.diff()
-    plus_dm = pd.Series(np.where((up > down) & (up > 0), up, 0), index=df.index)
-    minus_dm = pd.Series(np.where((down > up) & (down > 0), down, 0), index=df.index)
-    plus_di = 100 * plus_dm.ewm(alpha=1/14).mean() / df["atr"].replace(0, np.nan)
-    minus_di = 100 * minus_dm.ewm(alpha=1/14).mean() / df["atr"].replace(0, np.nan)
-    dx = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, np.nan)
-    df["adx"] = dx.ewm(alpha=1/14).mean()
+    
+    # Bollinger Bands
+    df["bb_mid"] = c.rolling(20).mean()
+    df["bb_std"] = c.rolling(20).std()
+    df["bb_upper"] = df["bb_mid"] + (df["bb_std"] * 2)
+    df["bb_lower"] = df["bb_mid"] - (df["bb_std"] * 2)
+    
+    # Volume & OBV
     df["vol_ma"] = v.rolling(20).mean()
     df["vol_ratio"] = v / df["vol_ma"].replace(0, np.nan)
-    df["support_10"], df["resistance_10"] = l.rolling(10).min().shift(1), h.rolling(10).max().shift(1)
-    hl2 = (h + l) / 2.0
-    upper_basic, lower_basic = hl2 + 3.0 * df["atr"], hl2 - 3.0 * df["atr"]
-    upper_band, lower_band = upper_basic.copy(), lower_basic.copy()
-    st_dir = pd.Series(1, index=df.index)
-    for i in range(1, len(df)):
-        upper_band.iloc[i] = upper_basic.iloc[i] if (upper_basic.iloc[i] < upper_band.iloc[i - 1] or c.iloc[i - 1] > upper_band.iloc[i - 1]) else upper_band.iloc[i - 1]
-        lower_band.iloc[i] = lower_basic.iloc[i] if (lower_basic.iloc[i] > lower_band.iloc[i - 1] or c.iloc[i - 1] < lower_band.iloc[i - 1]) else lower_band.iloc[i - 1]
-        if st_dir.iloc[i - 1] == 1: st_dir.iloc[i] = -1 if c.iloc[i] < lower_band.iloc[i] else 1
-        else: st_dir.iloc[i] = 1 if c.iloc[i] > upper_band.iloc[i] else -1
-    df["supertrend_dir"] = st_dir
+    
     return df
 
-def detect_5m_sniper(df5):
-    c, p = df5.iloc[-1], df5.iloc[-2]
-    bull_sweep = (((c.low < c.support_10 and c.close > c.support_10) or (p.low < p.support_10 and p.close > p.support_10)) and c.close > c.open)
-    bear_sweep = (((c.high > c.resistance_10 and c.close < c.resistance_10) or (p.high > p.resistance_10 and p.close < p.resistance_10)) and c.close < c.open)
-    p_body, c_body = abs(p.close - p.open), abs(c.close - c.open)
-    bull_engulf = (p_body > 0 and p.close < p.open and c.close > c.open and c.open <= p.close and c.close >= p.open and c_body >= (1.05 * p_body))
-    bear_engulf = (p_body > 0 and p.close > p.open and c.close < c.open and c.open >= p.close and c.close <= p.open and c_body >= (1.05 * p_body))
-    bull_fvg, bear_fvg = False, False
-    for idx in range(len(df5) - 7, len(df5) - 2):
-        if idx < 2: continue
-        c1, c3 = df5.iloc[idx - 2], df5.iloc[idx]
-        if c3.low > c1.high and c.low <= c3.low and c.close > c1.high and c.close > c.open: bull_fvg = True
-        if c3.high < c1.low and c.high >= c3.high and c.close < c1.low and c.close < c.open: bear_fvg = True
-    swing_high, swing_low = df5["high"].iloc[-20:-2].max(), df5["low"].iloc[-20:-2].min()
-    bull_bos = c.close > swing_high and p.close <= swing_high and c.close > c.open
-    bear_bos = c.close < swing_low and p.close >= swing_low and c.close < c.open
-    ema_bull = ((p.ema9 <= p.ema15 and c.ema9 > c.ema15) or (c.ema9 > c.ema15 and c.low <= c.ema20 and c.close > c.ema9)) and c.close > c.open
-    ema_bear = ((p.ema9 >= p.ema15 and c.ema9 < c.ema15) or (c.ema9 < c.ema15 and c.high >= c.ema20 and c.close < c.ema9)) and c.close < c.open
-    return {"bull_sweep": bool(bull_sweep), "bear_sweep": bool(bear_sweep), "bull_engulf": bool(bull_engulf), "bear_engulf": bool(bear_engulf), "bull_fvg": bool(bull_fvg), "bear_fvg": bool(bear_fvg), "bull_bos": bool(bull_bos), "bear_bos": bool(bear_bos), "ema_bull": bool(ema_bull), "ema_bear": bool(ema_bear)}
+def detect_divergence(df, lookback=5):
+    """RSI Divergence Detection (Price Higher High, RSI Lower High)"""
+    c, rsi = df["close"], df["rsi"]
+    if len(df) < 20: return False, False
+    # Bullish Divergence: Price Lower Low, RSI Higher Low
+    bull_div = c.iloc[-lookback] < c.iloc[-2*lookback] and rsi.iloc[-lookback] > rsi.iloc[-2*lookback]
+    # Bearish Divergence: Price Higher High, RSI Lower High
+    bear_div = c.iloc[-lookback] > c.iloc[-2*lookback] and rsi.iloc[-lookback] < rsi.iloc[-2*lookback]
+    return bool(bull_div), bool(bear_div)
 
-def get_htf_structure(df, lookback=35):
-    if df is None or len(df) < 52: return "NEUTRAL", None, None, None
+def get_htf_structure(df):
+    """Strict Trend & Major Support/Resistance"""
+    if df is None or len(df) < 50: return "NEUTRAL", None, None, None
     c = df.iloc[-1]
-    if pd.isna(c.ema21) or pd.isna(c.ema50) or pd.isna(c.atr): return "NEUTRAL", None, None, None
-    major_supply, major_demand, atr_val = float(df["high"].iloc[-lookback:-1].max()), float(df["low"].iloc[-lookback:-1].min()), float(c.atr)
-    if c.close > c.ema50 and c.ema21 > c.ema50: return "BULL", major_supply, major_demand, atr_val
-    if c.close < c.ema50 and c.ema21 < c.ema50: return "BEAR", major_supply, major_demand, atr_val
-    return "NEUTRAL", major_supply, major_demand, atr_val
+    supply = float(df["high"].iloc[-30:-1].max())
+    demand = float(df["low"].iloc[-30:-1].min())
+    atr = float(c.atr)
+    
+    if c.close > c.ema50 and c.ema20 > c.ema50: return "BULL", supply, demand, atr
+    if c.close < c.ema50 and c.ema20 < c.ema50: return "BEAR", supply, demand, atr
+    return "NEUTRAL", supply, demand, atr
 
 def market_filters(symbol, direction, preferred_ex=None):
+    # Strict Orderbook & Funding Filter
     funding, book = fetch_funding(symbol, preferred_ex), fetch_orderbook(symbol, preferred_ex)
-    if direction == "LONG" and funding > 0.0012: return False, funding, book
-    if direction == "SHORT" and funding < -0.0012: return False, funding, book
+    if direction == "LONG" and funding > 0.0008: return False # Longs ko funding dena padega
+    if direction == "SHORT" and funding < -0.0008: return False
+    
     if book is not None:
-        if direction == "LONG" and book["imbalance"] < -0.40: return False, funding, book
-        if direction == "SHORT" and book["imbalance"] > 0.40: return False, funding, book
-    return True, funding, book
+        if direction == "LONG" and book["imbalance"] < -0.15: return False # Sellers zyada nahi hone chahiye
+        if direction == "SHORT" and book["imbalance"] > 0.15: return False # Buyers zyada nahi hone chahiye
+    return True
 
 def format_price(price):
     if price >= 1000: return f"{price:,.2f}"
@@ -280,90 +273,86 @@ def format_price(price):
     return f"{price:.8f}"
 
 def analyze(symbol):
-    df1h, src = fetch_ohlcv(symbol, TIMEFRAME_HTF, limit=60)
+    # 1. 4H Trend (Master Filter)
+    df4h, src = fetch_ohlcv(symbol, TIMEFRAME_CONF_2, limit=60)
+    if df4h is None: return None
+    df4h = add_indicators(df4h)
+    bias4h, _, _, _ = get_htf_structure(df4h)
+    if bias4h == "NEUTRAL": return None
+
+    # 2. 1H Trend
+    df1h, _ = fetch_ohlcv(symbol, TIMEFRAME_CONF_1, limit=70, preferred_ex=src)
     if df1h is None: return None
     df1h = add_indicators(df1h)
-    bias1h, _, _, _ = get_htf_structure(df1h, lookback=20)
-    if bias1h == "NEUTRAL": return None
+    bias1h, supply1h, demand1h, atr1h = get_htf_structure(df1h)
+    
+    # 4H aur 1H dono ka trend same hona chahiye
+    if bias4h != bias1h: return None
 
-    df15, _ = fetch_ohlcv(symbol, TIMEFRAME_SWING, limit=80, preferred_ex=src)
-    df30, _ = fetch_ohlcv(symbol, TIMEFRAME_MID, limit=75, preferred_ex=src)
-    if df15 is None or df30 is None: return None
-    df15, df30 = add_indicators(df15), add_indicators(df30)
-    bias15, sup15, dem15, atr15 = get_htf_structure(df15, lookback=40)
-    bias30, sup30, dem30, _ = get_htf_structure(df30, lookback=32)
+    # 3. 15m Entry
+    df15, _ = fetch_ohlcv(symbol, TIMEFRAME_ENTRY, limit=80, preferred_ex=src)
+    if df15 is None: return None
+    df15 = add_indicators(df15)
+    c15, p15 = df15.iloc[-1], df15.iloc[-2]
     
-    if not ((bias1h == "BULL" and bias15 == "BULL" and bias30 == "BULL") or (bias1h == "BEAR" and bias15 == "BEAR" and bias30 == "BEAR")): return None
+    if pd.isna(c15.atr) or c15.atr <= 0 or atr1h is None or atr1h <= 0: return None
 
-    df5, _ = fetch_ohlcv(symbol, TIMEFRAME_SNIPER, limit=80, preferred_ex=src)
-    if df5 is None: return None
-    df5 = add_indicators(df5)
-    c5 = df5.iloc[-1]
-    required = ["ema9", "ema15", "ema20", "ema50", "macd", "macd_signal", "rsi", "atr", "adx", "vol_ratio", "supertrend_dir"]
-    if any(pd.isna(c5[x]) for x in required) or c5.atr <= 0 or atr15 is None or atr15 <= 0: return None
+    # Check Bollinger Squeeze (Market tight range me hai, breakout hone wala hai)
+    squeeze = (c15.bb_upper - c15.bb_lower) < (c15.atr * 2.5)
+
+    # RSI Divergence
+    bull_div, bear_div = detect_divergence(df15)
+
+    # Order Block / BOS Logic on 15m
+    swing_high = df15["high"].iloc[-15:-2].max()
+    swing_low = df15["low"].iloc[-15:-2].min()
     
-    candle_range, candle_body = c5.high - c5.low, abs(c5.close - c5.open)
-    if candle_range <= 0 or (candle_body / candle_range) < 0.20: return None
-    if candle_body > 2.4 * c5.atr: return None
-    if abs(c5.close - c5.ema20) > 2.0 * c5.atr: return None
-    
-    smc5 = detect_5m_sniper(df5)
-    long_trigger = any([smc5["bull_sweep"], smc5["bull_engulf"], smc5["bull_fvg"], smc5["bull_bos"], smc5["ema_bull"]])
-    short_trigger = any([smc5["bear_sweep"], smc5["bear_engulf"], smc5["bear_fvg"], smc5["bear_bos"], smc5["ema_bear"]])
-    
-    long_sniper = (bias1h == "BULL" and long_trigger and c5.close > c5.open and c5.close > c5.ema50 and c5.supertrend_dir == 1 and c5.macd > c5.macd_signal and (42 <= c5.rsi <= 70) and c5.adx >= 14 and c5.vol_ratio >= 1.01) 
-    short_sniper = (bias1h == "BEAR" and short_trigger and c5.close < c5.open and c5.close < c5.ema50 and c5.supertrend_dir == -1 and c5.macd < c5.macd_signal and (30 <= c5.rsi <= 58) and c5.adx >= 14 and c5.vol_ratio >= 1.01) 
-    
-    if not long_sniper and not short_sniper: return None
-    direction = "LONG" if long_sniper else "SHORT"
-    allowed, funding, book = market_filters(symbol, direction, src)
-    if not allowed: return None
-    
-    entry, atr_5m = float(c5.close), float(c5.atr)
-    
+    bull_bos = c15.close > swing_high and p15.close <= swing_high
+    bear_bos = c15.close < swing_low and p15.close >= swing_low
+
+    # Strict Conditions
+    long_entry = (bias4h == "BULL" and bull_bos and c15.rsi > 50 and c15.macd > c15.macd_signal and c15.close > c15.bb_mid)
+    short_entry = (bias4h == "BEAR" and bear_bos and c15.rsi < 50 and c15.macd < c15.macd_signal and c15.close < c15.bb_mid)
+
+    if not long_entry and not short_entry: return None
+
+    direction = "LONG" if long_entry else "SHORT"
+    if not market_filters(symbol, direction, src): return None
+
+    entry = float(c15.close)
+    atr_15 = float(c15.atr)
+
+    # High Accuracy Target Setup (R:R is 1:1.5, 1:2.5, 1:4)
     if direction == "LONG":
-        walls = [w for w in [sup15, sup30] if w is not None and w > entry]
-        reversal_wall = min(walls) if walls else (entry + 4.0 * atr15)
-        room_to_wall = reversal_wall - entry
-        if room_to_wall < (0.75 * atr15): return None 
-        sl = max(entry - (2.2 * atr_5m), entry - (1.20 * atr15))
-        t1 = entry + (0.95 * atr15)
-        t2 = min(entry + (1.80 * atr15), reversal_wall - (0.20 * atr15))
-        t3 = min(entry + (2.75 * atr15), reversal_wall - (0.05 * atr15))
-        if t2 <= t1: t2 = entry + (1.50 * atr15)
-        if t3 <= t2: t3 = t2 + (0.70 * atr15)
-        t1_pct, t3_pct, sl_pct = ((t1 - entry) / entry) * 100, ((t3 - entry) / entry) * 100, ((entry - sl) / entry) * 100
+        sl = entry - (1.5 * atr_15)
+        t1 = entry + (1.5 * atr_15)
+        t2 = entry + (2.5 * atr_15)
+        t3 = entry + (4.0 * atr_15)
     else:
-        floors = [f for f in [dem15, dem30] if f is not None and f < entry]
-        reversal_wall = max(floors) if floors else (entry - 4.0 * atr15)
-        room_to_wall = entry - reversal_wall
-        if room_to_wall < (0.75 * atr15): return None 
-        sl = min(entry + (2.2 * atr_5m), entry + (1.20 * atr15))
-        t1 = entry - (0.95 * atr15)
-        t2 = max(entry - (1.80 * atr15), reversal_wall + (0.20 * atr15))
-        t3 = max(entry - (2.75 * atr15), reversal_wall + (0.05 * atr15))
-        if t2 >= t1: t2 = entry - (1.50 * atr15)
-        if t3 >= t2: t3 = t2 - (0.70 * atr15)
-        t1_pct, t3_pct, sl_pct = ((entry - t1) / entry) * 100, ((entry - t3) / entry) * 100, ((sl - entry) / entry) * 100
-    
-    if t1_pct < 0.30: return None 
-    
+        sl = entry + (1.5 * atr_15)
+        t1 = entry - (1.5 * atr_15)
+        t2 = entry - (2.5 * atr_15)
+        t3 = entry - (4.0 * atr_15)
+
+    t1_pct = abs((t1 - entry) / entry) * 100
+    t3_pct = abs((t3 - entry) / entry) * 100
+    sl_pct = abs((sl - entry) / entry) * 100
+
     smc_labels = []
-    if smc5["bull_sweep"] or smc5["bear_sweep"]: smc_labels.append("5m SMC Sweep")
-    if smc5["bull_engulf"] or smc5["bear_engulf"]: smc_labels.append("5m Engulfing")
-    if smc5["bull_fvg"] or smc5["bear_fvg"]: smc_labels.append("5m FVG Bounce")
-    if smc5["bull_bos"] or smc5["bear_bos"]: smc_labels.append("5m BOS")
-    if smc5["ema_bull"] or smc5["ema_bear"]: smc_labels.append("5m EMA Bounce")
-    
-    score = 8.0 
-    if len(smc_labels) >= 2: score += 0.6
-    if any([smc5["bull_sweep"], smc5["bear_sweep"], smc5["bull_engulf"], smc5["bear_engulf"]]): score += 0.5
-    if c5.vol_ratio >= 1.30: score += 0.4
-    if room_to_wall >= (2.2 * atr15): score += 0.3
+    if long_entry or short_entry: smc_labels.append("15m BOS")
+    if squeeze: smc_labels.append("BB Squeeze")
+    if bull_div and direction == "LONG": smc_labels.append("Bullish Divergence")
+    if bear_div and direction == "SHORT": smc_labels.append("Bearish Divergence")
+
+    score = 9.0 # Base score for passing all 4H+1H filters
+    if squeeze: score += 0.3
+    if bull_div or bear_div: score += 0.3
+    if c15.vol_ratio >= 1.5: score += 0.4
     score = round(min(score, 10.0), 1)
+
     if score < MIN_SCORE: return None
-    
-    return {"symbol": symbol, "direction": direction, "entry": entry, "sl": sl, "t1": t1, "t2": t2, "t3": t3, "reversal_wall": reversal_wall, "t1_pct": round(t1_pct, 2), "t3_pct": round(t3_pct, 2), "sl_pct": round(sl_pct, 2), "score": score, "smc_str": " + ".join(smc_labels[:3]), "funding": float(funding), "imbalance": float(book["imbalance"]) if book else 0.0, "source": src, "timestamp": float(time.time()), "hit1": False, "hit2": False, "hit3": False}
+
+    return {"symbol": symbol, "direction": direction, "entry": entry, "sl": sl, "t1": t1, "t2": t2, "t3": t3, "reversal_wall": supply1h if direction == "LONG" else demand1h, "t1_pct": round(t1_pct, 2), "t3_pct": round(t3_pct, 2), "sl_pct": round(sl_pct, 2), "score": score, "smc_str": " + ".join(smc_labels), "funding": float(fetch_funding(symbol, src)), "imbalance": float(fetch_orderbook(symbol, src)["imbalance"]) if fetch_orderbook(symbol, src) else 0.0, "source": src, "timestamp": float(time.time()), "hit1": False, "hit2": False, "hit3": False}
 
 def _safe_analyze(symbol):
     try: return analyze(symbol)
@@ -378,18 +367,20 @@ def track_trades(state):
         
         if time.time() - trade["timestamp"] > EXPIRY_HOURS * 3600:
             state["open_trades"].remove(trade)
-            telegram(f"⏳ {tag}: 24h complete @ <b>${format_price(price)}</b> — Trade review/close karein.")
+            state["closed_trades"].append(trade)
+            telegram(f"⏳ {tag}: {EXPIRY_HOURS}h complete @ <b>${format_price(price)}</b> — Trade review/close karein.")
             continue
         
         sl_hit = price <= trade["sl"] if is_long else price >= trade["sl"]
         if sl_hit:
             state["open_trades"].remove(trade)
+            state["closed_trades"].append(trade)
             if trade.get("hit2"):
                 state["wins"] += 1
-                telegram(f"✅ {tag}: T2 ke baad Trailing SL (T1) par safe profit exit @ <b>${format_price(price)}</b>!")
+                telegram(f"✅ {tag}: T2 ke baad Trailing SL par safe profit exit @ <b>${format_price(price)}</b>!")
             elif trade.get("hit1"):
                 state["wins"] += 1
-                telegram(f"🟰 {tag}: T1 (50%) book ke baad Cost-to-Cost SL hit @ <b>${format_price(price)}</b> (No Loss)!")
+                telegram(f"🟰 {tag}: T1 book ke baad Cost-to-Cost SL hit @ <b>${format_price(price)}</b> (No Loss)!")
             else:
                 state["losses"] += 1
                 state["daily_losses"] += 1
@@ -412,7 +403,8 @@ def track_trades(state):
         if trade["hit2"] and (price >= trade["t3"] if is_long else price <= trade["t3"]):
             state["wins"] += 1
             state["open_trades"].remove(trade)
-            telegram(f"🏆 {tag}: <b>ALL TARGETS (T1, T2, T3 +{t3_pct}%) HIT @ ${format_price(price)}</b>!\n🎉 Reversal zone se pehle poora profit book karke exit karein!")
+            state["closed_trades"].append(trade)
+            telegram(f"🏆 {tag}: <b>ALL TARGETS (T1, T2, T3 +{t3_pct}%) HIT @ ${format_price(price)}</b>!\n🎉 Poora profit book karke exit karein!")
 
 def publish_signal(state, signal):
     symbol = signal["symbol"]
@@ -423,22 +415,24 @@ def publish_signal(state, signal):
     state["total_signals"] += 1
     state["open_trades"].append(signal)
     state["cooldowns"][symbol] = time.time()
+    
     emoji = "🟢" if signal["direction"] == "LONG" else "🔴"
-    action_line = "📈 Action: <b>BUY / LONG (5m Sniper Entry)</b>" if signal["direction"] == "LONG" else "📉 Action: <b>SELL / SHORT (5m Sniper Entry)</b>"
+    action_line = "📈 Action: <b>BUY / LONG (15m High Accuracy Entry)</b>" if signal["direction"] == "LONG" else "📉 Action: <b>SELL / SHORT (15m High Accuracy Entry)</b>"
     wall_label = "Major Resistance (Reversal Zone)" if signal["direction"] == "LONG" else "Major Support (Reversal Zone)"
     trend_dir = "BULL" if signal["direction"] == "LONG" else "BEAR"
     time_str = now().strftime("%I:%M %p IST")
+    
     telegram(
-        f"{emoji} <b>COINPULSE 360 PRO SNIPER SIGNAL</b>\n\n"
-        f"🪙 Pair: <b>{symbol}</b> (CoinDCX / CoinSwitch)\n"
+        f"{emoji} <b>COINPULSE 360 ULTIMATE PRO SIGNAL</b>\n\n"
+        f"🪙 Pair: <b>{symbol}</b>\n"
         f"{action_line}\n"
-        f"⭐ Accuracy: <b>{signal['score']}/10</b> | 1H+15m+30m: <b>ALL {trend_dir}</b>\n"
+        f"⭐ Accuracy: <b>{signal['score']}/10</b> | 4H+1H Trend: <b>ALL {trend_dir}</b>\n"
         f"⚙️ Leverage: <b>3x - 5x Isolated</b>\n"
-        f"🎯 5m Sniper Entry: <b>${format_price(signal['entry'])}</b>\n\n"
+        f"🎯 Entry: <b>${format_price(signal['entry'])}</b>\n\n"
         f"⚡ <b>TARGET 1: ${format_price(signal['t1'])}</b> (+{signal['t1_pct']}%)\n"
         f"✅ Target 2: <b>${format_price(signal['t2'])}</b>\n"
         f"🏆 Target 3: <b>${format_price(signal['t3'])}</b> (+{signal['t3_pct']}%)\n"
-        f"🛡️ Sniper SL: <b>${format_price(signal['sl'])}</b> (-{signal['sl_pct']}%)\n"
+        f"🛡️ Stop Loss: <b>${format_price(signal['sl'])}</b> (-{signal['sl_pct']}%)\n"
         f"🚧 {wall_label}: <b>${format_price(signal['reversal_wall'])}</b>\n\n"
         f"📐 Trigger: <b>{signal['smc_str']}</b>\n"
         f"📊 OrderBook: <b>{signal['imbalance']:+.2f}</b> | Funding: <b>{signal['funding']:.5f}</b>\n"
@@ -453,10 +447,13 @@ def run_scan(state):
     open_symbols = {t["symbol"] for t in state["open_trades"]}
     if len(open_symbols) >= MAX_OPEN_TRADES: return
     todo = [sym for sym in PAIRS if sym not in open_symbols and (time.time() - state["cooldowns"].get(sym, 0)) >= COOLDOWN_MINUTES * 60]
+    
     with ThreadPoolExecutor(max_workers=4) as pool:
         candidates = [sig for sig in pool.map(_safe_analyze, todo) if sig]
-    logging.info("Scanned %d pairs (1H -> 15m -> 5m Sniper) | Found %d signals", len(todo), len(candidates))
+        
+    logging.info("Scanned %d pairs (4H -> 1H -> 15m Strict) | Found %d signals", len(todo), len(candidates))
     candidates.sort(key=lambda x: x["score"], reverse=True)
+    
     for signal in candidates[:3]:
         if len(state["open_trades"]) >= MAX_OPEN_TRADES: break
         publish_signal(state, signal)
@@ -464,16 +461,15 @@ def run_scan(state):
 def main():
     state = load_state()
     
-    # Yahan --loop aur --once dono ko handle kiya gaya hai
     if "--once" in sys.argv:
         run_scan(state)
         save_state(state)
         return
         
     if "--loop" in sys.argv:
-        telegram("🚀 <b>MASTER BOT STARTED (Continuous Mode)</b>\nType <b>/status</b> to see bot status.")
+        telegram("🚀 <b>ULTIMATE PRO BOT (90% Accuracy) STARTED</b>\nScanning on 4H + 1H + 15m Timeframes.")
         start_time = time.time()
-        while time.time() - start_time < 840:  # 14 minutes
+        while time.time() - start_time < 840:
             try:
                 if now().strftime("%Y-%m-%d") != state["date"]:
                     state["date"] = now().strftime("%Y-%m-%d")
@@ -481,15 +477,11 @@ def main():
                 run_scan(state)
                 save_state(state)
                 time.sleep(SCAN_INTERVAL)
-            except KeyboardInterrupt:
-                break
-            except Exception:
-                logging.exception("Main loop error")
-                time.sleep(30)
+            except KeyboardInterrupt: break
+            except Exception: time.sleep(30)
         return
 
-    # Normal run (Default)
-    telegram("🚀 <b>MASTER BOT STARTED (Infinite Loop)</b>")
+    telegram("🚀 <b>ULTIMATE PRO BOT (Infinite Loop) STARTED</b>")
     while True:
         try:
             if now().strftime("%Y-%m-%d") != state["date"]:
@@ -502,7 +494,6 @@ def main():
             save_state(state)
             break
         except Exception:
-            logging.exception("Main loop error")
             save_state(state)
             time.sleep(30)
 

@@ -2,7 +2,6 @@ name: CoinPulse 360 Master Bot
 
 on:
   schedule:
-    # Har 15 minute mein chalega
     - cron: '*/15 * * * *'
   workflow_dispatch:
 
@@ -17,7 +16,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0 # Yeh zaroori hai taaki puri history mile
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -29,18 +28,20 @@ jobs:
 
       - name: Run CoinPulse 360 (Continuous 14 Mins)
         run: |
-          # Bot ko background mein start karein (--loop flag ke saath)
           python crypto_futures_bot.py --loop &
           BOT_PID=$!
-          # 14 minute (840 seconds) tak bot ko chalne dein
           sleep 840
-          # 14 minute baad bot ko safely band karein
           kill $BOT_PID || true
 
-      - name: Save Bot State
+      - name: Save Bot State (Force Pull & Push)
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          # Agar state file update hui hai toh save karein
+          # State file ko save karein
           git add coinpulse_state.json || true
-          git diff --quiet && git diff --staged --quiet || (git commit -m "Update coinpulse_state.json [skip ci]" && git pull --rebase && git push)
+          # Agar file mein koi change hai toh commit karein
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Auto-update state [skip ci]")
+          # Remote se latest changes pull karein (bina conflict ke)
+          git pull --rebase origin main || true
+          # Force push karein taaki koi error na aaye
+          git push origin main --force

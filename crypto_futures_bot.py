@@ -6,7 +6,6 @@ import logging
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
 from concurrent.futures import ThreadPoolExecutor
-import threading
 
 import ccxt
 import numpy as np
@@ -14,7 +13,7 @@ import pandas as pd
 import requests
 
 # ============================================================
-# ULTIMATE PRO SMC BOT (TSL + 1H TREND + TELEGRAM STATUS)
+# COINPULSE 360 PRO SMC - LIVE TRACKER + TELEGRAM STATUS
 # ============================================================
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -28,7 +27,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 TIMEFRAME_SNIPER = "5m"
 TIMEFRAME_SWING = "15m"
 TIMEFRAME_MID = "30m"
-TIMEFRAME_HTF = "1h" # NEW: 1-Hour Trend Filter
+TIMEFRAME_HTF = "1h"
 
 MIN_SCORE = 7.8  
 MAX_OPEN_TRADES = 10
@@ -36,8 +35,6 @@ COOLDOWN_MINUTES = 60
 MAX_DAILY_LOSSES = 4
 EXPIRY_HOURS = 24
 SCAN_INTERVAL = 60
-
-# Telegram Bot Checker ke liye global variable
 LAST_UPDATE_ID = 0
 
 PAIRS = [
@@ -128,7 +125,6 @@ def telegram(message):
         requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage", json={"chat_id": CHAT_ID, "text": message, "parse_mode": "HTML"}, timeout=15)
     except Exception as exc: logging.error("Telegram error: %s", exc)
 
-# NEW: Telegram Command Checker (/status)
 def check_telegram_commands(state):
     global LAST_UPDATE_ID
     if not TOKEN: return
@@ -284,14 +280,12 @@ def format_price(price):
     return f"{price:.8f}"
 
 def analyze(symbol):
-    # 1. 1-Hour Master Trend Check (NEW)
     df1h, src = fetch_ohlcv(symbol, TIMEFRAME_HTF, limit=60)
     if df1h is None: return None
     df1h = add_indicators(df1h)
     bias1h, _, _, _ = get_htf_structure(df1h, lookback=20)
     if bias1h == "NEUTRAL": return None
 
-    # 2. 15m & 30m Trend
     df15, _ = fetch_ohlcv(symbol, TIMEFRAME_SWING, limit=80, preferred_ex=src)
     df30, _ = fetch_ohlcv(symbol, TIMEFRAME_MID, limit=75, preferred_ex=src)
     if df15 is None or df30 is None: return None
@@ -299,10 +293,8 @@ def analyze(symbol):
     bias15, sup15, dem15, atr15 = get_htf_structure(df15, lookback=40)
     bias30, sup30, dem30, _ = get_htf_structure(df30, lookback=32)
     
-    # 1h, 15m, 30m sabka ek hi direction hona zaroori hai
     if not ((bias1h == "BULL" and bias15 == "BULL" and bias30 == "BULL") or (bias1h == "BEAR" and bias15 == "BEAR" and bias30 == "BEAR")): return None
 
-    # 3. 5m Entry
     df5, _ = fetch_ohlcv(symbol, TIMEFRAME_SNIPER, limit=80, preferred_ex=src)
     if df5 is None: return None
     df5 = add_indicators(df5)
@@ -363,7 +355,7 @@ def analyze(symbol):
     if smc5["bull_bos"] or smc5["bear_bos"]: smc_labels.append("5m BOS")
     if smc5["ema_bull"] or smc5["ema_bear"]: smc_labels.append("5m EMA Bounce")
     
-    score = 8.0 # Base score badha diya kyunki ab 1h filter bhi hai
+    score = 8.0 
     if len(smc_labels) >= 2: score += 0.6
     if any([smc5["bull_sweep"], smc5["bear_sweep"], smc5["bull_engulf"], smc5["bear_engulf"]]): score += 0.5
     if c5.vol_ratio >= 1.30: score += 0.4
@@ -383,6 +375,7 @@ def track_trades(state):
         if price is None: continue
         is_long = trade["direction"] == "LONG"
         tag = f"<b>{trade['symbol']}</b> ({trade['direction']})"
+        
         if time.time() - trade["timestamp"] > EXPIRY_HOURS * 3600:
             state["open_trades"].remove(trade)
             telegram(f"⏳ {tag}: 24h complete @ <b>${format_price(price)}</b> — Trade review/close karein.")
@@ -406,19 +399,16 @@ def track_trades(state):
         t1_pct = trade.get("t1_pct") or round(abs(trade["t1"] - trade["entry"]) / trade["entry"] * 100, 2)
         t3_pct = trade.get("t3_pct") or round(abs(trade["t3"] - trade["entry"]) / trade["entry"] * 100, 2)
         
-        # T1 HIT
         if not trade["hit1"] and (price >= trade["t1"] if is_long else price <= trade["t1"]):
             trade["hit1"] = True
             trade["sl"] = trade["entry"]
             telegram(f"⚡ {tag}: <b>TARGET 1 HIT (+{t1_pct}%) @ ${format_price(price)}</b>!\n💰 50% profit book karein aur SL ko Entry (<b>${format_price(trade['entry'])}</b>) par le aayein!")
         
-        # T2 HIT (Trailing SL to T1)
         if trade["hit1"] and not trade["hit2"] and (price >= trade["t2"] if is_long else price <= trade["t2"]):
             trade["hit2"] = True
-            trade["sl"] = trade["t1"] # NEW: TSL Move to T1
+            trade["sl"] = trade["t1"]
             telegram(f"✅ {tag}: <b>TARGET 2 HIT @ ${format_price(price)}</b>!\n💰 25% aur book karein aur SL ko T1 (<b>${format_price(trade['t1'])}</b>) par trail karein!")
         
-        # T3 HIT (Trailing SL to T2)
         if trade["hit2"] and (price >= trade["t3"] if is_long else price <= trade["t3"]):
             state["wins"] += 1
             state["open_trades"].remove(trade)
@@ -457,7 +447,7 @@ def publish_signal(state, signal):
     )
 
 def run_scan(state):
-    check_telegram_commands(state) # NEW
+    check_telegram_commands(state)
     track_trades(state)
     if state["daily_losses"] >= MAX_DAILY_LOSSES: return
     open_symbols = {t["symbol"] for t in state["open_trades"]}
@@ -473,11 +463,33 @@ def run_scan(state):
 
 def main():
     state = load_state()
+    
+    # Yahan --loop aur --once dono ko handle kiya gaya hai
     if "--once" in sys.argv:
         run_scan(state)
         save_state(state)
         return
-    telegram("🚀 <b>ULTIMATE PRO BOT STARTED (TSL + 1H Trend + Status Cmd)</b>\nType <b>/status</b> to see bot status.")
+        
+    if "--loop" in sys.argv:
+        telegram("🚀 <b>MASTER BOT STARTED (Continuous Mode)</b>\nType <b>/status</b> to see bot status.")
+        start_time = time.time()
+        while time.time() - start_time < 840:  # 14 minutes
+            try:
+                if now().strftime("%Y-%m-%d") != state["date"]:
+                    state["date"] = now().strftime("%Y-%m-%d")
+                    state["daily_losses"] = 0
+                run_scan(state)
+                save_state(state)
+                time.sleep(SCAN_INTERVAL)
+            except KeyboardInterrupt:
+                break
+            except Exception:
+                logging.exception("Main loop error")
+                time.sleep(30)
+        return
+
+    # Normal run (Default)
+    telegram("🚀 <b>MASTER BOT STARTED (Infinite Loop)</b>")
     while True:
         try:
             if now().strftime("%Y-%m-%d") != state["date"]:

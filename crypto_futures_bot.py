@@ -4,6 +4,7 @@ import time
 import logging
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pandas as pd
@@ -26,8 +27,9 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 COOLDOWN_HOURS = 2  # Ek coin par 2 ghante baad dobara signal aa sakta hai
 
-# CoinDCX & CoinSwitch Liquid Crypto Futures/Spot Pairs (Pair_Name: Yahoo_Fallback)
+# All CoinDCX & CoinSwitch Liquid Crypto Futures/Spot Pairs (210+ Coins)
 CRYPTO_PAIRS = {
+    # Top Market Cap & Layer 1
     "BTCUSDT": "BTC-USD",
     "ETHUSDT": "ETH-USD",
     "SOLUSDT": "SOL-USD",
@@ -54,55 +56,204 @@ CRYPTO_PAIRS = {
     "FILUSDT": "FIL-USD",
     "VETUSDT": "VET-USD",
     "ALGOUSDT": "ALGO-USD",
-    "PEPEUSDT": "PEPE24478-USD",
-    "BONKUSDT": "BONK-USD",
-    "WIFUSDT": "WIF-USD",
-    "FLOKIUSDT": "FLOKI-USD",
+    "ETCUSDT": "ETC-USD",
+    "EOSUSDT": "EOS-USD",
+    "XTZUSDT": "XTZ-USD",
+    "THETAUSDT": "THETA-USD",
+    "FLOWUSDT": "FLOW-USD",
+    "EGLDUSDT": "EGLD-USD",
+    "KASUSDT": "KAS-USD",
+    "FTMUSDT": "FTM-USD",
+    "SUSDT": "S-USD",
+    "KAVAUSDT": "KAVA-USD",
+    "ZILUSDT": "ZIL-USD",
+    "IOTAUSDT": "IOTA-USD",
+    "NEOUSDT": "NEO-USD",
+    "QTUMUSDT": "QTUM-USD",
+    "ONTUSDT": "ONT-USD",
+    "ICXUSDT": "ICX-USD",
+    "WAVESUSDT": "WAVES-USD",
+    "MINAUSDT": "MINA-USD",
+    "CFXUSDT": "CFX-USD",
+    "ASTRUSDT": "ASTR-USD",
+    "GLMRUSDT": "GLMR-USD",
+    "CELOUSDT": "CELO-USD",
+    "ONEUSDT": "ONE-USD",
+    "ROSEUSDT": "ROSE-USD",
+    "KSMUSDT": "KSM-USD",
+    "ZECUSDT": "ZEC-USD",
+    "DASHUSDT": "DASH-USD",
+    "XMRUSDT": "XMR-USD",
+    "ZENUSDT": "ZEN-USD",
+    "ORDIUSDT": "ORDI-USD",
+    "1000SATSUSDT": "SATS-USD",
+    "STXUSDT": "STX4847-USD",
+
+    # Layer 2 & Modular Chains
     "POLUSDT": "POL28321-USD",
     "ARBUSDT": "ARB11841-USD",
     "OPUSDT": "OP-USD",
-    "INJUSDT": "INJ-USD",
-    "RENDERUSDT": "RENDER-USD",
-    "FETUSDT": "FET-USD",
+    "STRKUSDT": "STRK22691-USD",
+    "ZKUSDT": "ZK-USD",
+    "ZROUSDT": "ZRO-USD",
+    "IMXUSDT": "IMX10603-USD",
+    "MANTAUSDT": "MANTA-USD",
+    "METISUSDT": "METIS-USD",
+    "SCRUSDT": "SCR-USD",
+    "BLASTUSDT": "BLAST-USD",
+    "MOVEUSDT": "MOVE-USD",
+    "LINEAUSDT": "LINEA-USD",
+    "TAIKOUSDT": "TAIKO-USD",
+    "LRCUSDT": "LRC-USD",
+    "SKLUSDT": "SKL-USD",
+    "CELRUSDT": "CELR-USD",
+    "CTSIUSDT": "CTSI-USD",
+    "ALTUSDT": "ALT-USD",
+    "DYMUSDT": "DYM-USD",
+    "SAGAUSDT": "SAGA-USD",
+    "OMNIUSDT": "OMNI-USD",
+    "BBUSDT": "BB-USD",
     "TIAUSDT": "TIA22861-USD",
     "SEIUSDT": "SEI-USD",
-    "JUPUSDT": "JUP29210-USD",
+
+    # AI, Compute & DePIN
+    "TAOUSDT": "TAO22974-USD",
+    "RENDERUSDT": "RENDER-USD",
+    "FETUSDT": "FET-USD",
+    "GRTUSDT": "GRT6719-USD",
     "WLDUSDT": "WLD-USD",
-    "ORDIUSDT": "ORDI-USD",
-    "STXUSDT": "STX4847-USD",
+    "ARKMUSDT": "ARKM-USD",
+    "IOUSDT": "IO-USD",
+    "AKTUSDT": "AKT-USD",
+    "ARUSDT": "AR-USD",
+    "LPTUSDT": "LPT-USD",
+    "OCEANUSDT": "OCEAN-USD",
+    "AGIXUSDT": "AGIX-USD",
+    "NMRUSDT": "NMR-USD",
+    "RLCUSDT": "RLC-USD",
+    "PHBUSDT": "PHB-USD",
+    "AIUSDT": "AI-USD",
+    "NFPUSDT": "NFP-USD",
+    "GRASSUSDT": "GRASS-USD",
+    "VIRTUALUSDT": "VIRTUAL-USD",
+    "AIXBTUSDT": "AIXBT-USD",
+    "COOKIEUSDT": "COOKIE-USD",
+    "KAITOUSDT": "KAITO-USD",
+
+    # DeFi, DEX & Restaking
     "AAVEUSDT": "AAVE-USD",
     "MKRUSDT": "MKR-USD",
-    "CRVUSDT": "CRV-USD",
     "LDOUSDT": "LDO-USD",
+    "ENAUSDT": "ENA-USD",
+    "PENDLEUSDT": "PENDLE-USD",
+    "JUPUSDT": "JUP29210-USD",
+    "JTOUSDT": "JTO-USD",
+    "PYTHUSDT": "PYTH-USD",
+    "EIGENUSDT": "EIGEN-USD",
+    "ONDOUSDT": "ONDO-USD",
+    "CRVUSDT": "CRV-USD",
+    "DYDXUSDT": "DYDX-USD",
+    "ENSUSDT": "ENS-USD",
+    "COMPUSDT": "COMP-USD",
+    "SNXUSDT": "SNX-USD",
     "RUNEUSDT": "RUNE-USD",
-    "GRTUSDT": "GRT6719-USD",
-    "IMXUSDT": "IMX10603-USD",
+    "INJUSDT": "INJ-USD",
+    "CAKEUSDT": "CAKE-USD",
+    "SUSHIUSDT": "SUSHI-USD",
+    "1INCHUSDT": "1INCH-USD",
+    "BALUSDT": "BAL-USD",
+    "YFIUSDT": "YFI-USD",
+    "UMAUSDT": "UMA-USD",
+    "API3USDT": "API3-USD",
+    "BANDUSDT": "BAND-USD",
+    "TRBUSDT": "TRB-USD",
+    "ETHFIUSDT": "ETHFI-USD",
+    "REZUSDT": "REZ-USD",
+    "KMNOUSDT": "KMNO-USD",
+    "DRIFTUSDT": "DRIFT-USD",
+    "RAYUSDT": "RAY-USD",
+    "ORCAUSDT": "ORCA-USD",
+    "GMXUSDT": "GMX-USD",
+    "GNSUSDT": "GNS-USD",
+    "PERPUSDT": "PERP-USD",
+    "LQTYUSDT": "LQTY-USD",
+    "RSRUSDT": "RSR-USD",
+    "OMUSDT": "OM-USD",
+    "TRUUSDT": "TRU-USD",
+    "POLYXUSDT": "POLYX-USD",
+    "MORPHOUSDT": "MORPHO-USD",
+    "USUALUSDT": "USUAL-USD",
+    "COWUSDT": "COW-USD",
+
+    # Gaming, Metaverse & Web3
     "GALAUSDT": "GALA-USD",
     "SANDUSDT": "SAND-USD",
     "MANAUSDT": "MANA-USD",
     "AXSUSDT": "AXS-USD",
     "CHZUSDT": "CHZ-USD",
     "APEUSDT": "APE18876-USD",
-    "ENAUSDT": "ENA-USD",
-    "ONDOUSDT": "ONDO-USD",
-    "PENDLEUSDT": "PENDLE-USD",
-    "PYTHUSDT": "PYTH-USD",
-    "STRKUSDT": "STRK22691-USD",
-    "ZROUSDT": "ZRO-USD",
-    "EIGENUSDT": "EIGEN-USD",
-    "NOTUSDT": "NOT-USD",
-    "DOGSUSDT": "DOGS-USD",
+    "ENJUSDT": "ENJ-USD",
+    "ILVUSDT": "ILV-USD",
+    "PIXELUSDT": "PIXEL-USD",
+    "PORTALUSDT": "PORTAL-USD",
+    "ACEUSDT": "ACE-USD",
+    "XAIUSDT": "XAI-USD",
+    "BEAMXUSDT": "BEAM-USD",
+    "SUPERUSDT": "SUPER-USD",
+    "YGGUSDT": "YGG-USD",
+    "GMTUSDT": "GMT18069-USD",
+    "BLURUSDT": "BLUR-USD",
+    "MAGICUSDT": "MAGIC-USD",
+    "BIGTIMEUSDT": "BIGTIME-USD",
+    "MAVIAUSDT": "MAVIA-USD",
     "HMSTRUSDT": "HMSTR-USD",
-    "1000SATSUSDT": "SATS-USD",
+    "CATIUSDT": "CATI-USD",
+    "DOGSUSDT": "DOGS-USD",
+    "NOTUSDT": "NOT-USD",
+
+    # High-Volatility Meme Coins
+    "PEPEUSDT": "PEPE24478-USD",
+    "BONKUSDT": "BONK-USD",
+    "WIFUSDT": "WIF-USD",
+    "FLOKIUSDT": "FLOKI-USD",
+    "POPCATUSDT": "POPCAT-USD",
+    "BOMEUSDT": "BOME-USD",
+    "MEMEUSDT": "MEME28301-USD",
+    "TURBOUSDT": "TURBO-USD",
+    "NEIROUSDT": "NEIRO-USD",
+    "PNUTUSDT": "PNUT-USD",
+    "ACTUSDT": "ACT-USD",
+    "GOATUSDT": "GOAT-USD",
+    "MOODENGUSDT": "MOODENG-USD",
+    "BRETTUSDT": "BRETT-USD",
+    "MEWUSDT": "MEW-USD",
+    "MYROUSDT": "MYRO-USD",
+    "PENGUUSDT": "PENGU-USD",
+    "TRUMPUSDT": "TRUMP-USD",
+
+    # Storage, Infrastructure & Payments
     "JASMYUSDT": "JASMY-USD",
-    "ENSUSDT": "ENS-USD",
-    "DYDXUSDT": "DYDX-USD",
-    "SNXUSDT": "SNX-USD",
-    "COMPUSDT": "COMP-USD",
-    "SUSHIUSDT": "SUSHI-USD",
-    "EGLDUSDT": "EGLD-USD",
-    "FLOWUSDT": "FLOW-USD",
-    "KAVAUSDT": "KAVA-USD"
+    "STORJUSDT": "STORJ-USD",
+    "ANKRUSDT": "ANKR-USD",
+    "HOTUSDT": "HOT-USD",
+    "BATUSDT": "BAT-USD",
+    "ZRXUSDT": "ZRX-USD",
+    "KNCUSDT": "KNC-USD",
+    "AUDIOUSDT": "AUDIO-USD",
+    "MASKUSDT": "MASK-USD",
+    "SSVUSDT": "SSV-USD",
+    "BICOUSDT": "BICO-USD",
+    "ACHUSDT": "ACH-USD",
+    "COTIUSDT": "COTI-USD",
+    "CHRUSDT": "CHR-USD",
+    "DUSKUSDT": "DUSK-USD",
+    "HIFIUSDT": "HIFI-USD",
+    "LEVERUSDT": "LEVER-USD",
+    "HIGHUSDT": "HIGH-USD",
+    "BAKEUSDT": "BAKE-USD",
+    "PEOPLEUSDT": "PEOPLE-USD",
+    "LUNA2USDT": "LUNA-USD",
+    "LUNCUSDT": "LUNC-USD"
 }
 
 logging.basicConfig(
@@ -532,20 +683,26 @@ def analyze_pair(pair_name, yf_symbol):
     }
 
 
+def _scan_worker(item):
+    pair_name, yf_symbol = item
+    try:
+        return analyze_pair(pair_name, yf_symbol)
+    except Exception:
+        return None
+
+
 def run_crypto_scan(state):
     time_str = now_ist().strftime("%I:%M %p IST")
-    candidates = []
-    scanned = 0
+    todo = [
+        (pair_name, yf_symbol)
+        for pair_name, yf_symbol in CRYPTO_PAIRS.items()
+        if not is_in_cooldown(state, pair_name)
+    ]
 
-    for pair_name, yf_symbol in CRYPTO_PAIRS.items():
-        if is_in_cooldown(state, pair_name):
-            continue
-        scanned += 1
-        sig = analyze_pair(pair_name, yf_symbol)
-        if sig:
-            candidates.append(sig)
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        candidates = [sig for sig in pool.map(_scan_worker, todo) if sig]
 
-    logging.info("Scanned %d coins | Found %d confirmed signals", scanned, len(candidates))
+    logging.info("Scanned %d coins | Found %d confirmed signals", len(todo), len(candidates))
 
     if not candidates:
         return

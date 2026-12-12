@@ -31,26 +31,68 @@ TIMEFRAME_HTF = "30m"
 MIN_SCORE = 7.0
 MAX_OPEN_TRADES = 6
 COOLDOWN_MINUTES = 45
+MAX_DAILY_SIGNALS = 15
 MAX_DAILY_LOSSES = 4
 EXPIRY_HOURS = 24
 SCAN_INTERVAL = 90  # har 90 second mein scan
 
-# Active & High-Liquidity Pairs (CoinDCX & CoinSwitch Supported)
+# Complete CoinDCX & CoinSwitch Supported Futures Pairs (160+ Coins)
 PAIRS = [
+    # Major & Layer 1
     "BTC/USDT", "ETH/USDT", "SOL/USDT", "XRP/USDT", "BNB/USDT", "ADA/USDT",
     "DOGE/USDT", "AVAX/USDT", "TRX/USDT", "DOT/USDT", "LINK/USDT", "TON/USDT",
-    "SHIB/USDT", "1000SHIB/USDT", "LTC/USDT", "BCH/USDT", "UNI/USDT", "ATOM/USDT",
-    "NEAR/USDT", "APT/USDT", "ICP/USDT", "FIL/USDT", "ETC/USDT", "ARB/USDT",
-    "OP/USDT", "INJ/USDT", "SUI/USDT", "SEI/USDT", "TIA/USDT", "RENDER/USDT",
-    "FET/USDT", "GRT/USDT", "AAVE/USDT", "MKR/USDT", "LDO/USDT", "STX/USDT",
-    "IMX/USDT", "RUNE/USDT", "ALGO/USDT", "VET/USDT", "HBAR/USDT", "XLM/USDT",
-    "PEPE/USDT", "1000PEPE/USDT", "BONK/USDT", "1000BONK/USDT", "WIF/USDT",
-    "FLOKI/USDT", "1000FLOKI/USDT", "NOT/USDT", "DOGS/USDT", "POPCAT/USDT",
-    "ENA/USDT", "PENDLE/USDT", "JUP/USDT", "JTO/USDT", "PYTH/USDT", "WLD/USDT",
-    "STRK/USDT", "ZK/USDT", "ZRO/USDT", "EIGEN/USDT", "ONDO/USDT", "POL/USDT",
-    "GALA/USDT", "SAND/USDT", "MANA/USDT", "AXS/USDT", "CHZ/USDT", "CRV/USDT",
-    "DYDX/USDT", "ENS/USDT", "COMP/USDT", "SNX/USDT", "ZEC/USDT", "TAO/USDT"
+    "LTC/USDT", "BCH/USDT", "UNI/USDT", "ATOM/USDT", "NEAR/USDT", "APT/USDT",
+    "ICP/USDT", "FIL/USDT", "ETC/USDT", "SUI/USDT", "SEI/USDT", "TIA/USDT",
+    "INJ/USDT", "ALGO/USDT", "VET/USDT", "HBAR/USDT", "XLM/USDT", "EOS/USDT",
+    "XTZ/USDT", "THETA/USDT", "FLOW/USDT", "EGLD/USDT", "KAS/USDT", "FTM/USDT",
+    "S/USDT", "KAVA/USDT", "ZIL/USDT", "IOTA/USDT", "NEO/USDT", "QTUM/USDT",
+    "ONT/USDT", "ICX/USDT", "WAVES/USDT", "MINA/USDT", "CFX/USDT", "ASTR/USDT",
+    "GLMR/USDT", "CELO/USDT", "ONE/USDT", "ROSE/USDT", "KSM/USDT", "ZEC/USDT",
+    "DASH/USDT", "XMR/USDT", "ZEN/USDT", "ORDI/USDT", "SATS/USDT", "1000SATS/USDT",
+
+    # Layer 2 & Scaling
+    "ARB/USDT", "OP/USDT", "POL/USDT", "STRK/USDT", "ZK/USDT", "ZRO/USDT",
+    "IMX/USDT", "MANTA/USDT", "METIS/USDT", "STX/USDT", "SCR/USDT", "BLAST/USDT",
+    "MOVE/USDT", "LINEA/USDT", "TAIKO/USDT", "LRC/USDT", "SKL/USDT", "CELR/USDT",
+    "CTSI/USDT", "ALT/USDT", "DYM/USDT", "SAGA/USDT", "OMNI/USDT", "BB/USDT",
+
+    # AI, Compute & DePIN
+    "TAO/USDT", "RENDER/USDT", "FET/USDT", "GRT/USDT", "WLD/USDT", "ARKM/USDT",
+    "IO/USDT", "AKT/USDT", "AR/USDT", "THETA/USDT", "LPT/USDT", "OCEAN/USDT",
+    "AGIX/USDT", "NMR/USDT", "RLC/USDT", "PHB/USDT", "AI/USDT", "NFP/USDT",
+    "GRASS/USDT", "VIRTUAL/USDT", "AIXBT/USDT", "COOKIE/USDT", "KAITO/USDT",
+
+    # DeFi, DEX & Restaking
+    "AAVE/USDT", "MKR/USDT", "LDO/USDT", "ENA/USDT", "PENDLE/USDT", "JUP/USDT",
+    "JTO/USDT", "PYTH/USDT", "EIGEN/USDT", "ONDO/USDT", "CRV/USDT", "DYDX/USDT",
+    "ENS/USDT", "COMP/USDT", "SNX/USDT", "RUNE/USDT", "CAKE/USDT", "SUSHI/USDT",
+    "1INCH/USDT", "BAL/USDT", "YFI/USDT", "UMA/USDT", "API3/USDT", "BAND/USDT",
+    "TRB/USDT", "ETHFI/USDT", "REZ/USDT", "KMNO/USDT", "DRIFT/USDT", "RAY/USDT",
+    "ORCA/USDT", "GMX/USDT", "GNS/USDT", "PERP/USDT", "LQTY/USDT", "RSR/USDT",
+    "OM/USDT", "TRU/USDT", "POLYX/USDT", "MORPHO/USDT", "USUAL/USDT", "COW/USDT",
+
+    # Gaming, Metaverse & NFT
+    "GALA/USDT", "SAND/USDT", "MANA/USDT", "AXS/USDT", "CHZ/USDT", "ENJ/USDT",
+    "ILV/USDT", "PIXEL/USDT", "PORTAL/USDT", "ACE/USDT", "XAI/USDT", "BEAMX/USDT",
+    "SUPER/USDT", "YGG/USDT", "GMT/USDT", "APE/USDT", "BLUR/USDT", "MAGIC/USDT",
+    "BIGTIME/USDT", "MAVIA/USDT", "HMSTR/USDT", "CATI/USDT", "DOGS/USDT", "NOT/USDT",
+
+    # High-Momentum Meme Coins
+    "SHIB/USDT", "1000SHIB/USDT", "PEPE/USDT", "1000PEPE/USDT", "BONK/USDT",
+    "1000BONK/USDT", "WIF/USDT", "FLOKI/USDT", "1000FLOKI/USDT", "POPCAT/USDT",
+    "BOME/USDT", "MEME/USDT", "TURBO/USDT", "NEIRO/USDT", "1000NEIROCTO/USDT",
+    "PNUT/USDT", "ACT/USDT", "GOAT/USDT", "MOODENG/USDT", "BRETT/USDT",
+    "MEW/USDT", "MYRO/USDT", "COQ/USDT", "1000RATS/USDT", "PENGU/USDT", "TRUMP/USDT",
+
+    # Infrastructure, Storage & Payments
+    "STORJ/USDT", "ANKR/USDT", "HOT/USDT", "BAT/USDT", "ZRX/USDT", "KNC/USDT",
+    "AUDIO/USDT", "MASK/USDT", "SSV/USDT", "BICO/USDT", "ACH/USDT", "COTI/USDT",
+    "CHR/USDT", "DUSK/USDT", "HIFI/USDT", "LEVER/USDT", "LIT/USDT", "HIGH/USDT",
+    "BAKE/USDT", "PEOPLE/USDT", "LUNA2/USDT", "LUNC/USDT", "USTC/USDT", "JASMY/USDT"
 ]
+
+# Duplicate pairs automatically remove (order preserve)
+PAIRS = list(dict.fromkeys(PAIRS))
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
 
@@ -68,6 +110,7 @@ def now():
 def default_state():
     return {
         "date": now().strftime("%Y-%m-%d"),
+        "daily_signals": 0,
         "daily_losses": 0,
         "total_signals": 0,
         "wins": 0,
@@ -86,6 +129,7 @@ def load_state():
         base.update(state)
         if base["date"] != now().strftime("%Y-%m-%d"):
             base["date"] = now().strftime("%Y-%m-%d")
+            base["daily_signals"] = 0
             base["daily_losses"] = 0
         return base
     except Exception:
@@ -313,18 +357,20 @@ def detect_5m_sniper(df5):
     }
 
 
-def get_htf_structure(df, lookback=35):
+def get_htf_structure(df, lookback=35, require_strong=False):
     if df is None or len(df) < 50:
         return "NEUTRAL", None, None, None
     c = df.iloc[-1]
-    if pd.isna(c.ema21) or pd.isna(c.ema50) or pd.isna(c.atr):
+    if pd.isna(c.ema21) or pd.isna(c.ema50) or pd.isna(c.atr) or pd.isna(c.adx):
         return "NEUTRAL", None, None, None
     major_supply = float(df["high"].iloc[-lookback:-1].max())
     major_demand = float(df["low"].iloc[-lookback:-1].min())
     atr_val = float(c.atr)
-    if c.close > c.ema21 and c.ema21 > c.ema50:
+    if require_strong and c.adx < 14:
+        return "NEUTRAL", major_supply, major_demand, atr_val
+    if c.close > c.ema21 and c.ema21 > c.ema50 and c.supertrend_dir == 1:
         return "BULL", major_supply, major_demand, atr_val
-    if c.close < c.ema21 and c.ema21 < c.ema50:
+    if c.close < c.ema21 and c.ema21 < c.ema50 and c.supertrend_dir == -1:
         return "BEAR", major_supply, major_demand, atr_val
     return "NEUTRAL", major_supply, major_demand, atr_val
 
@@ -358,16 +404,17 @@ def analyze(symbol):
     df15, src = fetch_ohlcv(symbol, TIMEFRAME_SWING, limit=85)
     if df15 is None:
         return None
-    df1h, _ = fetch_ohlcv(symbol, TIMEFRAME_HTF, limit=75, preferred_ex=src)
-    if df1h is None:
+    df30, _ = fetch_ohlcv(symbol, TIMEFRAME_HTF, limit=75, preferred_ex=src)
+    if df30 is None:
         return None
 
-    df15, df1h = add_indicators(df15), add_indicators(df1h)
-    bias15, sup15, dem15, atr15 = get_htf_structure(df15, lookback=40)
-    bias1h, sup1h, dem1h, _ = get_htf_structure(df1h, lookback=30)
+    df15, df30 = add_indicators(df15), add_indicators(df30)
+    # 15m par strong direction confirm (EMA21/50 + SuperTrend + ADX >= 14)
+    bias15, sup15, dem15, atr15 = get_htf_structure(df15, lookback=40, require_strong=True)
+    # 30m par bhi same direction confirm
+    bias30, sup30, dem30, _ = get_htf_structure(df30, lookback=30, require_strong=False)
 
-    # 15m + 1H alignment (fast & reliable)
-    if not ((bias15 == "BULL" and bias1h == "BULL") or (bias15 == "BEAR" and bias1h == "BEAR")):
+    if not ((bias15 == "BULL" and bias30 == "BULL") or (bias15 == "BEAR" and bias30 == "BEAR")):
         return None
 
     df5, _ = fetch_ohlcv(symbol, TIMEFRAME_SNIPER, limit=85, preferred_ex=src)
@@ -421,42 +468,43 @@ def analyze(symbol):
     entry = float(c5.close)
     atr_5m = float(c5.atr)
 
+    # Chhota SL + Bada Profit (High Risk:Reward)
     if direction == "LONG":
-        walls = [w for w in [sup15, sup1h] if w is not None and w > entry]
-        reversal_wall = min(walls) if walls else (entry + 4.5 * atr15)
+        walls = [w for w in [sup15, sup30] if w is not None and w > entry]
+        reversal_wall = min(walls) if walls else (entry + 5.2 * atr15)
         room_to_wall = reversal_wall - entry
-        if room_to_wall < (1.10 * atr15):
+        if room_to_wall < (1.40 * atr15):
             return None
-        sl = max(entry - (2.3 * atr_5m), entry - (1.25 * atr15))
-        t1 = entry + (1.15 * atr15)
-        t2 = min(entry + (2.20 * atr15), reversal_wall - (0.20 * atr15))
-        t3 = min(entry + (3.30 * atr15), reversal_wall - (0.05 * atr15))
+        sl = max(entry - (1.8 * atr_5m), entry - (0.95 * atr15))
+        t1 = entry + (1.45 * atr15)
+        t2 = min(entry + (2.75 * atr15), reversal_wall - (0.20 * atr15))
+        t3 = min(entry + (4.00 * atr15), reversal_wall - (0.05 * atr15))
         if t2 <= t1:
-            t2 = entry + (1.80 * atr15)
+            t2 = entry + (2.25 * atr15)
         if t3 <= t2:
-            t3 = t2 + (0.80 * atr15)
+            t3 = t2 + (1.10 * atr15)
         t1_pct = ((t1 - entry) / entry) * 100
         t3_pct = ((t3 - entry) / entry) * 100
         sl_pct = ((entry - sl) / entry) * 100
     else:
-        floors = [f for f in [dem15, dem1h] if f is not None and f < entry]
-        reversal_wall = max(floors) if floors else (entry - 4.5 * atr15)
+        floors = [f for f in [dem15, dem30] if f is not None and f < entry]
+        reversal_wall = max(floors) if floors else (entry - 5.2 * atr15)
         room_to_wall = entry - reversal_wall
-        if room_to_wall < (1.10 * atr15):
+        if room_to_wall < (1.40 * atr15):
             return None
-        sl = min(entry + (2.3 * atr_5m), entry + (1.25 * atr15))
-        t1 = entry - (1.15 * atr15)
-        t2 = max(entry - (2.20 * atr15), reversal_wall + (0.20 * atr15))
-        t3 = max(entry - (3.30 * atr15), reversal_wall + (0.05 * atr15))
+        sl = min(entry + (1.8 * atr_5m), entry + (0.95 * atr15))
+        t1 = entry - (1.45 * atr15)
+        t2 = max(entry - (2.75 * atr15), reversal_wall + (0.20 * atr15))
+        t3 = max(entry - (4.00 * atr15), reversal_wall + (0.05 * atr15))
         if t2 >= t1:
-            t2 = entry - (1.80 * atr15)
+            t2 = entry - (2.25 * atr15)
         if t3 >= t2:
-            t3 = t2 - (0.80 * atr15)
+            t3 = t2 - (1.10 * atr15)
         t1_pct = ((entry - t1) / entry) * 100
         t3_pct = ((entry - t3) / entry) * 100
         sl_pct = ((sl - entry) / entry) * 100
 
-    if t1_pct < 0.60:
+    if t1_pct < 0.75:
         return None
 
     smc_labels = []
@@ -573,6 +621,8 @@ def track_trades(state):
 
 
 def publish_signal(state, signal):
+    if state["daily_signals"] >= MAX_DAILY_SIGNALS:
+        return
     symbol = signal["symbol"]
     if any(t["symbol"] == symbol for t in state["open_trades"]):
         return
@@ -582,31 +632,32 @@ def publish_signal(state, signal):
     if time.time() - last < COOLDOWN_MINUTES * 60:
         return
 
+    state["daily_signals"] += 1
     state["total_signals"] += 1
     state["open_trades"].append(signal)
     state["cooldowns"][symbol] = time.time()
 
     emoji = "🟢" if signal["direction"] == "LONG" else "🔴"
     action_line = (
-        "📈 Action: <b>BUY / LONG (5m Sniper Entry)</b>"
+        "📈 Action: <b>BUY / LONG (15m Confirmed Sniper)</b>"
         if signal["direction"] == "LONG"
-        else "📉 Action: <b>SELL / SHORT (5m Sniper Entry)</b>"
+        else "📉 Action: <b>SELL / SHORT (15m Confirmed Sniper)</b>"
     )
     wall_label = "Major Resistance (Reversal Zone)" if signal["direction"] == "LONG" else "Major Support (Reversal Zone)"
-    trend_dir = "BULL" if signal["direction"] == "LONG" else "BEAR"
+    trend_dir = "CONFIRMED BULL" if signal["direction"] == "LONG" else "CONFIRMED BEAR"
     time_str = now().strftime("%I:%M %p IST")
 
     telegram(
-        f"{emoji} <b>COINPULSE 360 PRO SNIPER SIGNAL</b>\n\n"
+        f"{emoji} <b>COINPULSE 360 PRO SNIPER SIGNAL ({state['daily_signals']}/{MAX_DAILY_SIGNALS})</b>\n\n"
         f"🪙 Pair: <b>{symbol}</b> (CoinDCX / CoinSwitch)\n"
         f"{action_line}\n"
-        f"⭐ Accuracy: <b>{signal['score']}/10</b> | Vol: <b>{signal['vol_ratio']}x</b> | 15m+1H: <b>{trend_dir}</b>\n"
+        f"⭐ Accuracy: <b>{signal['score']}/10</b> | Vol: <b>{signal['vol_ratio']}x</b> | 15m+30m: <b>{trend_dir}</b>\n"
         f"⚙️ Leverage: <b>3x - 5x Isolated</b>\n"
         f"🎯 5m Sniper Entry: <b>${format_price(signal['entry'])}</b>\n\n"
         f"⚡ <b>TARGET 1: ${format_price(signal['t1'])}</b> (+{signal['t1_pct']}%)\n"
         f"✅ Target 2: <b>${format_price(signal['t2'])}</b>\n"
         f"🏆 Target 3: <b>${format_price(signal['t3'])}</b> (+{signal['t3_pct']}%)\n"
-        f"🛡️ Sniper SL: <b>${format_price(signal['sl'])}</b> (-{signal['sl_pct']}%)\n"
+        f"🛡️ Tight Sniper SL: <b>${format_price(signal['sl'])}</b> (-{signal['sl_pct']}%)\n"
         f"🚧 {wall_label}: <b>${format_price(signal['reversal_wall'])}</b>\n\n"
         f"📐 Trigger: <b>{signal['smc_str']}</b>\n"
         f"📊 OrderBook: <b>{signal['imbalance']:+.2f}</b> | Funding: <b>{signal['funding']:.5f}</b>\n"
@@ -620,6 +671,9 @@ def run_scan(state):
     if state["daily_losses"] >= MAX_DAILY_LOSSES:
         logging.info("Daily loss limit reached (%s/%s)", state["daily_losses"], MAX_DAILY_LOSSES)
         return
+    if state["daily_signals"] >= MAX_DAILY_SIGNALS:
+        logging.info("Daily signal limit reached (%s/%s)", state["daily_signals"], MAX_DAILY_SIGNALS)
+        return
     open_symbols = {t["symbol"] for t in state["open_trades"]}
     if len(open_symbols) >= MAX_OPEN_TRADES:
         return
@@ -629,14 +683,14 @@ def run_scan(state):
         if sym not in open_symbols and (time.time() - state["cooldowns"].get(sym, 0)) >= COOLDOWN_MINUTES * 60
     ]
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with ThreadPoolExecutor(max_workers=12) as pool:
         candidates = [sig for sig in pool.map(_safe_analyze, todo) if sig]
 
     logging.info("Scanned %d pairs | Found %d signals", len(todo), len(candidates))
     candidates.sort(key=lambda x: x["score"], reverse=True)
 
     for signal in candidates[:3]:
-        if len(state["open_trades"]) >= MAX_OPEN_TRADES:
+        if len(state["open_trades"]) >= MAX_OPEN_TRADES or state["daily_signals"] >= MAX_DAILY_SIGNALS:
             break
         publish_signal(state, signal)
 
@@ -649,11 +703,15 @@ def main():
         return
 
     # Default mode: bina kisi flag ke bhi continuous chalega
-    telegram("🚀 <b>COINPULSE 360 FAST SNIPER STARTED</b>\nScanning 75 Top Coins (15m+1H -> 5m SMC).")
+    telegram(
+        "🚀 <b>COINPULSE 360 FAST SNIPER STARTED</b>\n"
+        f"Scanning {len(PAIRS)} Top Coins (15m+30m Confirmed -> 5m SMC | Max {MAX_DAILY_SIGNALS} Signals/Day)."
+    )
     while True:
         try:
             if now().strftime("%Y-%m-%d") != state["date"]:
                 state["date"] = now().strftime("%Y-%m-%d")
+                state["daily_signals"] = 0
                 state["daily_losses"] = 0
             run_scan(state)
             save_state(state)

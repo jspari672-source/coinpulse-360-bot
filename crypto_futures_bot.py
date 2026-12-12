@@ -1,413 +1,736 @@
 import os
 import json
-import datetime as dt
+import time
+import logging
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import yfinance as yf
 import requests
 
-# ==============================================================================
-# COINPULSE 360 BOT v7 (SMART BALANCED 24x7 CRYPTO SCANNER)
-# Top 30 Crypto Coins | 10m + 15m + 20m | EMA 9/15 + SR Channel + Momentum
-# Fixed Supertrend + 4-Layer Smart Anti-Hunt Stop-Loss Engine
-# ==============================================================================
-CFG = {
-    "telegram_token": os.getenv("TELEGRAM_TOKEN", "9221211203:AAFTZf2XXYeUOKQm8rKda-oghMwxUtTgtcA").strip(),
-    "telegram_chat_id": os.getenv("TELEGRAM_CHAT_ID", "8614440597").strip(),
-    "state_file": "coinpulse_360_state.json",
-    "max_signals_per_run": 3,        # Ek scan mein top 3 best signals
-    "cooldown_minutes": 35,          # Same coin par 35 min cooldown
-    "min_adx": 16.5,                 # Smooth trend filter (dead sideways block)
-}
+# ========================================================
+# COINPULSE 360 PRO SMC BOT (SMC + EMA 9/15 + FIBO + FAST TARGET-1)
+# Setups: EMA 9/15 Cross/Bounce | SR(10) Breakout | Liquidity Sweep |
+#         Bullish/Bearish Engulfing | FVG Retest | Fibo 50%-61.8% Golden Pocket
+# ========================================================
 
-IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+BASE_DIR = Path(__file__).resolve().parent
 
+TOKEN = os.getenv("TELEGRAM_TOKEN", "9221211203:AAFTZf2XXYeUOKQm8rKda-oghMwxUtTgtcA").strip()
+CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "8614440597").strip()
+
+STATE_FILE = BASE_DIR / "crypto_state.json"
+IST = timezone(timedelta(hours=5, minutes=30))
+
+COOLDOWN_HOURS = 2  # Ek coin par 2 ghante baad dobara signal aa sakta hai
+
+# CoinDCX & CoinSwitch Liquid Crypto Futures/Spot Pairs (Pair_Name: Yahoo_Fallback)
 CRYPTO_PAIRS = {
-    "BTC-USD":    {"name": "BTC/USDT (BITCOIN)",       "tick": 1.0,       "dec": 2},
-    "ETH-USD":    {"name": "ETH/USDT (ETHEREUM)",      "tick": 0.1,       "dec": 2},
-    "SOL-USD":    {"name": "SOL/USDT (SOLANA)",        "tick": 0.01,      "dec": 2},
-    "BNB-USD":    {"name": "BNB/USDT (BINANCE)",       "tick": 0.1,       "dec": 2},
-    "XRP-USD":    {"name": "XRP/USDT (RIPPLE)",        "tick": 0.0001,    "dec": 4},
-    "DOGE-USD":   {"name": "DOGE/USDT (DOGECOIN)",     "tick": 0.00001,   "dec": 5},
-    "ADA-USD":    {"name": "ADA/USDT (CARDANO)",       "tick": 0.0001,    "dec": 4},
-    "AVAX-USD":   {"name": "AVAX/USDT (AVALANCHE)",    "tick": 0.01,      "dec": 2},
-    "LINK-USD":   {"name": "LINK/USDT (CHAINLINK)",    "tick": 0.01,      "dec": 2},
-    "DOT-USD":    {"name": "DOT/USDT (POLKADOT)",      "tick": 0.001,     "dec": 3},
-    "TRX-USD":    {"name": "TRX/USDT (TRON)",          "tick": 0.0001,    "dec": 4},
-    "TON-USD":    {"name": "TON/USDT (TONCOIN)",       "tick": 0.001,     "dec": 3},
-    "SHIB-USD":   {"name": "SHIB/USDT (SHIBA INU)",    "tick": 0.0000001, "dec": 7},
-    "LTC-USD":    {"name": "LTC/USDT (LITECOIN)",      "tick": 0.01,      "dec": 2},
-    "BCH-USD":    {"name": "BCH/USDT (BITCOIN CASH)",  "tick": 0.1,       "dec": 2},
-    "NEAR-USD":   {"name": "NEAR/USDT (NEAR)",         "tick": 0.001,     "dec": 3},
-    "UNI-USD":    {"name": "UNI/USDT (UNISWAP)",       "tick": 0.001,     "dec": 3},
-    "APT-USD":    {"name": "APT/USDT (APTOS)",         "tick": 0.001,     "dec": 3},
-    "SUI-USD":    {"name": "SUI/USDT (SUI)",           "tick": 0.0001,    "dec": 4},
-    "ICP-USD":    {"name": "ICP/USDT (INTERNET COMP)", "tick": 0.001,     "dec": 3},
-    "XLM-USD":    {"name": "XLM/USDT (STELLAR)",       "tick": 0.0001,    "dec": 4},
-    "ATOM-USD":   {"name": "ATOM/USDT (COSMOS)",       "tick": 0.001,     "dec": 3},
-    "ETC-USD":    {"name": "ETC/USDT (ETH CLASSIC)",   "tick": 0.01,      "dec": 2},
-    "FIL-USD":    {"name": "FIL/USDT (FILECOIN)",      "tick": 0.001,     "dec": 3},
-    "HBAR-USD":   {"name": "HBAR/USDT (HEDERA)",       "tick": 0.0001,    "dec": 4},
-    "ARB-USD":    {"name": "ARB/USDT (ARBITRUM)",      "tick": 0.0001,    "dec": 4},
-    "OP-USD":     {"name": "OP/USDT (OPTIMISM)",       "tick": 0.0001,    "dec": 4},
-    "INJ-USD":    {"name": "INJ/USDT (INJECTIVE)",     "tick": 0.01,      "dec": 2},
-    "RENDER-USD": {"name": "RENDER/USDT (RENDER)",     "tick": 0.001,     "dec": 3},
-    "PEPE-USD":   {"name": "PEPE/USDT (PEPE)",         "tick": 0.0000001, "dec": 7},
+    "BTCUSDT": "BTC-USD",
+    "ETHUSDT": "ETH-USD",
+    "SOLUSDT": "SOL-USD",
+    "BNBUSDT": "BNB-USD",
+    "XRPUSDT": "XRP-USD",
+    "DOGEUSDT": "DOGE-USD",
+    "ADAUSDT": "ADA-USD",
+    "TRXUSDT": "TRX-USD",
+    "AVAXUSDT": "AVAX-USD",
+    "TONUSDT": "TON11419-USD",
+    "SHIBUSDT": "SHIB-USD",
+    "LINKUSDT": "LINK-USD",
+    "DOTUSDT": "DOT-USD",
+    "BCHUSDT": "BCH-USD",
+    "LTCUSDT": "LTC-USD",
+    "NEARUSDT": "NEAR-USD",
+    "SUIUSDT": "SUI20947-USD",
+    "APTUSDT": "APT21794-USD",
+    "UNIUSDT": "UNI7083-USD",
+    "ICPUSDT": "ICP-USD",
+    "HBARUSDT": "HBAR-USD",
+    "XLMUSDT": "XLM-USD",
+    "ATOMUSDT": "ATOM-USD",
+    "FILUSDT": "FIL-USD",
+    "VETUSDT": "VET-USD",
+    "ALGOUSDT": "ALGO-USD",
+    "PEPEUSDT": "PEPE24478-USD",
+    "BONKUSDT": "BONK-USD",
+    "WIFUSDT": "WIF-USD",
+    "FLOKIUSDT": "FLOKI-USD",
+    "POLUSDT": "POL28321-USD",
+    "ARBUSDT": "ARB11841-USD",
+    "OPUSDT": "OP-USD",
+    "INJUSDT": "INJ-USD",
+    "RENDERUSDT": "RENDER-USD",
+    "FETUSDT": "FET-USD",
+    "TIAUSDT": "TIA22861-USD",
+    "SEIUSDT": "SEI-USD",
+    "JUPUSDT": "JUP29210-USD",
+    "WLDUSDT": "WLD-USD",
+    "ORDIUSDT": "ORDI-USD",
+    "STXUSDT": "STX4847-USD",
+    "AAVEUSDT": "AAVE-USD",
+    "MKRUSDT": "MKR-USD",
+    "CRVUSDT": "CRV-USD",
+    "LDOUSDT": "LDO-USD",
+    "RUNEUSDT": "RUNE-USD",
+    "GRTUSDT": "GRT6719-USD",
+    "IMXUSDT": "IMX10603-USD",
+    "GALAUSDT": "GALA-USD",
+    "SANDUSDT": "SAND-USD",
+    "MANAUSDT": "MANA-USD",
+    "AXSUSDT": "AXS-USD",
+    "CHZUSDT": "CHZ-USD",
+    "APEUSDT": "APE18876-USD",
+    "ENAUSDT": "ENA-USD",
+    "ONDOUSDT": "ONDO-USD",
+    "PENDLEUSDT": "PENDLE-USD",
+    "PYTHUSDT": "PYTH-USD",
+    "STRKUSDT": "STRK22691-USD",
+    "ZROUSDT": "ZRO-USD",
+    "EIGENUSDT": "EIGEN-USD",
+    "NOTUSDT": "NOT-USD",
+    "DOGSUSDT": "DOGS-USD",
+    "HMSTRUSDT": "HMSTR-USD",
+    "1000SATSUSDT": "SATS-USD",
+    "JASMYUSDT": "JASMY-USD",
+    "ENSUSDT": "ENS-USD",
+    "DYDXUSDT": "DYDX-USD",
+    "SNXUSDT": "SNX-USD",
+    "COMPUSDT": "COMP-USD",
+    "SUSHIUSDT": "SUSHI-USD",
+    "EGLDUSDT": "EGLD-USD",
+    "FLOWUSDT": "FLOW-USD",
+    "KAVAUSDT": "KAVA-USD"
 }
 
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(message)s"
+)
+
+
+# ========================================================
+# TIME & STATE MANAGEMENT
+# ========================================================
 
 def now_ist():
-    return dt.datetime.now(IST).replace(tzinfo=None)
+    return datetime.now(IST)
 
 
 def load_state():
-    if os.path.exists(CFG["state_file"]):
-        try:
-            with open(CFG["state_file"], "r") as f:
-                return json.load(f)
-        except Exception:
-            pass
-    return {"cooldowns": {}}
+    today_str = now_ist().strftime("%Y-%m-%d")
+    default_state = {
+        "date": today_str,
+        "daily_count": 0,
+        "cooldowns": {},
+        "last_update_id": None
+    }
+    if not STATE_FILE.exists():
+        return default_state
+    try:
+        data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        if data.get("date") != today_str:
+            data["date"] = today_str
+            data["daily_count"] = 0
+        data.setdefault("cooldowns", {})
+        data.setdefault("last_update_id", None)
+        return data
+    except Exception:
+        return default_state
 
 
 def save_state(state):
-    with open(CFG["state_file"], "w") as f:
-        json.dump(state, f, indent=2)
+    STATE_FILE.write_text(json.dumps(state, indent=2), encoding="utf-8")
 
 
-def send_telegram(msg):
-    print(msg)
-    if not CFG["telegram_token"]:
-        print("Error: TELEGRAM_TOKEN missing!")
+def is_in_cooldown(state, pair):
+    last_ts = state["cooldowns"].get(pair)
+    if last_ts is None:
+        return False
+    return (time.time() - last_ts) < (COOLDOWN_HOURS * 3600)
+
+
+# ========================================================
+# TELEGRAM
+# ========================================================
+
+def send_telegram(message):
+    print(message)
+    if not TOKEN or not CHAT_ID:
+        logging.warning("Telegram TOKEN ya CHAT_ID missing hai!")
         return
-    url = f"https://api.telegram.org/bot{CFG['telegram_token']}/sendMessage"
+    url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
     try:
         r = requests.post(
             url,
-            json={"chat_id": CFG["telegram_chat_id"], "text": msg, "parse_mode": "HTML"},
-            timeout=15,
+            json={"chat_id": CHAT_ID, "text": message, "parse_mode": "HTML"},
+            timeout=15
         )
-        print("Telegram Status:", r.status_code)
+        r.raise_for_status()
     except Exception as e:
-        print("Telegram Error:", e)
+        logging.error("Telegram error: %s", e)
 
 
-def add_indicators(df):
-    c, h, l = df["Close"], df["High"], df["Low"]
+# ========================================================
+# MULTI-EXCHANGE DATA ENGINE: KUCOIN + OKX + BINANCE + YAHOO
+# ========================================================
 
-    # EMA 9, 15, 20, 50
-    df["ema9"] = c.ewm(span=9, adjust=False).mean()
-    df["ema15"] = c.ewm(span=15, adjust=False).mean()
-    df["ema20"] = c.ewm(span=20, adjust=False).mean()
-    df["ema50"] = c.ewm(span=50, adjust=False).mean()
+def fetch_kucoin_klines(symbol, limit=150):
+    try:
+        base = symbol.replace("1000SATS", "SATS").replace("USDT", "")
+        kc_sym = f"{base}-USDT"
+        end_at = int(time.time())
+        start_at = end_at - (limit * 15 * 60)
+        r = requests.get(
+            "https://api.kucoin.com/api/v1/market/candles",
+            params={"type": "15min", "symbol": kc_sym, "startAt": start_at, "endAt": end_at},
+            timeout=6
+        )
+        if r.status_code != 200:
+            return None, None
+        raw = r.json().get("data", [])
+        if not raw or len(raw) < 60:
+            return None, None
+        raw = list(reversed(raw))
+        df = pd.DataFrame(raw, columns=["time", "open", "close", "high", "low", "volume", "turnover"])
+        for col in ["open", "high", "low", "close", "volume"]:
+            df[col] = df[col].astype(float)
+        df = df[["open", "high", "low", "close", "volume"]].iloc[:-1]
+        return df.reset_index(drop=True), "KuCoin Live"
+    except Exception:
+        return None, None
 
-    # MACD (12, 26, 9)
-    ema12 = c.ewm(span=12, adjust=False).mean()
-    ema26 = c.ewm(span=26, adjust=False).mean()
-    df["macd_hist"] = (ema12 - ema26) - (ema12 - ema26).ewm(span=9, adjust=False).mean()
 
-    # RSI (14)
-    delta = c.diff()
-    gain = delta.clip(lower=0).ewm(alpha=1/14, adjust=False).mean()
-    loss = (-delta.clip(upper=0)).ewm(alpha=1/14, adjust=False).mean()
-    df["rsi"] = 100 - (100 / (1 + gain / loss.replace(0, 1e-9)))
+def fetch_okx_klines(symbol, limit=150):
+    try:
+        base = symbol.replace("1000SATS", "SATS").replace("USDT", "")
+        okx_sym = f"{base}-USDT"
+        r = requests.get(
+            "https://www.okx.com/api/v5/market/candles",
+            params={"instId": okx_sym, "bar": "15m", "limit": str(limit)},
+            timeout=6
+        )
+        if r.status_code != 200:
+            return None, None
+        raw = r.json().get("data", [])
+        if not raw or len(raw) < 60:
+            return None, None
+        raw = list(reversed(raw))
+        df = pd.DataFrame(raw, columns=["ts", "open", "high", "low", "close", "vol", "volCcy", "volCcyQuote", "confirm"])
+        df = df.rename(columns={"vol": "volume"})
+        for col in ["open", "high", "low", "close", "volume"]:
+            df[col] = df[col].astype(float)
+        df = df[["open", "high", "low", "close", "volume"]].iloc[:-1]
+        return df.reset_index(drop=True), "OKX Live"
+    except Exception:
+        return None, None
 
-    # ATR (14)
-    tr = pd.concat([h - l, (h - c.shift(1)).abs(), (l - c.shift(1)).abs()], axis=1).max(axis=1)
-    df["atr"] = tr.ewm(alpha=1/14, adjust=False).mean()
 
-    # ADX (14)
-    up = h.diff()
-    dn = -l.diff()
-    pdm = np.where((up > dn) & (up > 0), up, 0.0)
-    mdm = np.where((dn > up) & (dn > 0), dn, 0.0)
-    pdi = 100 * pd.Series(pdm, index=df.index).ewm(alpha=1/14, adjust=False).mean() / df["atr"].replace(0, 1e-9)
-    mdi = 100 * pd.Series(mdm, index=df.index).ewm(alpha=1/14, adjust=False).mean() / df["atr"].replace(0, 1e-9)
-    dx = 100 * (pdi - mdi).abs() / (pdi + mdi).replace(0, 1e-9)
-    df["adx"] = dx.ewm(alpha=1/14, adjust=False).mean()
+def fetch_binance_klines(symbol, interval="15m", limit=150):
+    endpoints = [
+        "https://fapi.binance.com/fapi/v1/klines",
+        "https://api.binance.com/api/v3/klines"
+    ]
+    for url in endpoints:
+        try:
+            r = requests.get(
+                url,
+                params={"symbol": symbol, "interval": interval, "limit": limit},
+                timeout=5
+            )
+            if r.status_code != 200:
+                continue
+            raw = r.json()
+            if not raw or len(raw) < 60:
+                continue
+            df = pd.DataFrame(raw, columns=[
+                "open_time", "open", "high", "low", "close", "volume",
+                "close_time", "qav", "trades", "tbbav", "tbqav", "ignore"
+            ])
+            for col in ["open", "high", "low", "close", "volume"]:
+                df[col] = df[col].astype(float)
+            df = df[["open", "high", "low", "close", "volume"]].iloc[:-1]
+            return df.reset_index(drop=True), "Binance Live"
+        except Exception:
+            continue
+    return None, None
 
-    # Fixed Supertrend (10, 3)
-    atr10 = tr.ewm(alpha=1/10, adjust=False).mean()
-    hl2 = (h + l) / 2.0
-    ub = (hl2 + 3.0 * atr10).values.copy()
-    lb = (hl2 - 3.0 * atr10).values.copy()
-    close_vals = c.values
-    st_dir = np.ones(len(df), dtype=int)
+
+def fetch_yahoo_klines(yf_symbol, interval="15m", period="5d"):
+    try:
+        df = yf.download(
+            yf_symbol,
+            interval=interval,
+            period=period,
+            progress=False,
+            auto_adjust=True,
+            threads=False
+        )
+        if df is None or df.empty:
+            return None, None
+        if isinstance(df.columns, pd.MultiIndex):
+            df.columns = df.columns.get_level_values(0)
+        df.columns = [str(c).lower() for c in df.columns]
+        req = ["open", "high", "low", "close", "volume"]
+        if not all(c in df.columns for c in req):
+            return None, None
+        df = df[req].dropna()
+        if len(df) > 2:
+            df = df.iloc[:-1]
+        if len(df) < 60:
+            return None, None
+        return df.reset_index(drop=True), "Yahoo Finance"
+    except Exception:
+        return None, None
+
+
+def get_market_data(pair_name, yf_symbol, interval="15m"):
+    df, src = fetch_kucoin_klines(pair_name, limit=150)
+    if df is not None:
+        return df, src
+    df, src = fetch_okx_klines(pair_name, limit=150)
+    if df is not None:
+        return df, src
+    df, src = fetch_binance_klines(pair_name, interval=interval, limit=150)
+    if df is not None:
+        return df, src
+    return fetch_yahoo_klines(yf_symbol, interval=interval, period="5d")
+
+
+# ========================================================
+# INDICATORS: EMA 9/15 + SR CHANNEL + MACD + SUPERTREND + ADX
+# ========================================================
+
+def compute_supertrend(df, period=10, multiplier=3.0):
+    hl2 = (df["high"] + df["low"]) / 2.0
+    atr = df["atr"]
+    upper_basic = hl2 + (multiplier * atr)
+    lower_basic = hl2 - (multiplier * atr)
+
+    upper_band = upper_basic.copy()
+    lower_band = lower_basic.copy()
+    st_dir = pd.Series(1, index=df.index)
 
     for i in range(1, len(df)):
-        if close_vals[i - 1] > lb[i - 1]:
-            lb[i] = max(lb[i], lb[i - 1])
-        if close_vals[i - 1] < ub[i - 1]:
-            ub[i] = min(ub[i], ub[i - 1])
-
-        if close_vals[i] > ub[i - 1]:
-            st_dir[i] = 1
-        elif close_vals[i] < lb[i - 1]:
-            st_dir[i] = -1
+        if upper_basic.iloc[i] < upper_band.iloc[i - 1] or df["close"].iloc[i - 1] > upper_band.iloc[i - 1]:
+            upper_band.iloc[i] = upper_basic.iloc[i]
         else:
-            st_dir[i] = st_dir[i - 1]
+            upper_band.iloc[i] = upper_band.iloc[i - 1]
 
-    df["supertrend"] = st_dir
+        if lower_basic.iloc[i] > lower_band.iloc[i - 1] or df["close"].iloc[i - 1] < lower_band.iloc[i - 1]:
+            lower_band.iloc[i] = lower_basic.iloc[i]
+        else:
+            lower_band.iloc[i] = lower_band.iloc[i - 1]
+
+        if st_dir.iloc[i - 1] == 1:
+            st_dir.iloc[i] = -1 if df["close"].iloc[i] < lower_band.iloc[i] else 1
+        else:
+            st_dir.iloc[i] = 1 if df["close"].iloc[i] > upper_band.iloc[i] else -1
+
+    df["supertrend_dir"] = st_dir
     return df
 
 
-def detect_candle_pattern(df):
-    curr = df.iloc[-2]
-    prev = df.iloc[-3]
+def add_indicators(df):
+    c = df["close"]
 
-    o1, c1 = float(prev["Open"]), float(prev["Close"])
-    o2, h2, l2, c2 = float(curr["Open"]), float(curr["High"]), float(curr["Low"]), float(curr["Close"])
+    # EMA 9, EMA 15 & EMA 50
+    df["ema9"] = c.ewm(span=9, adjust=False).mean()
+    df["ema15"] = c.ewm(span=15, adjust=False).mean()
+    df["ema50"] = c.ewm(span=50, adjust=False).mean()
 
-    body2 = abs(c2 - o2)
-    full_range2 = max(h2 - l2, 1e-9)
-    upper_wick2 = h2 - max(o2, c2)
-    lower_wick2 = min(o2, c2) - l2
+    # SR Channel (10-candle Resistance & Support Breakout / Liquidity Pool)
+    df["res_channel"] = df["high"].rolling(10).max().shift(1)
+    df["sup_channel"] = df["low"].rolling(10).min().shift(1)
 
-    bull_pattern, bear_pattern = None, None
+    # MACD Momentum (12, 26, 9)
+    ema12 = c.ewm(span=12, adjust=False).mean()
+    ema26 = c.ewm(span=26, adjust=False).mean()
+    df["macd"] = ema12 - ema26
+    df["macd_sig"] = df["macd"].ewm(span=9, adjust=False).mean()
+    df["macd_hist"] = df["macd"] - df["macd_sig"]
 
-    if (c1 < o1) and (c2 > o2) and (c2 >= o1) and (o2 <= c1):
-        bull_pattern = "BULLISH ENGULFING 🕯️🟢"
-    elif (lower_wick2 >= 1.8 * body2) and (upper_wick2 <= 0.4 * body2) and (c2 > o2):
-        bull_pattern = "BULLISH HAMMER 🔨🟢"
-    elif (c2 > o2) and (body2 >= 0.68 * full_range2):
-        bull_pattern = "STRONG BULLISH CANDLE 💪🟢"
+    # RSI 14
+    delta = c.diff()
+    gain = delta.clip(lower=0).ewm(alpha=1/14, adjust=False).mean()
+    loss = (-delta.clip(upper=0)).ewm(alpha=1/14, adjust=False).mean()
+    rs = gain / loss.replace(0, np.nan)
+    df["rsi"] = 100 - (100 / (1 + rs))
 
-    if (c1 > o1) and (c2 < o2) and (c2 <= o1) and (o2 >= c1):
-        bear_pattern = "BEARISH ENGULFING 🕯️🔴"
-    elif (upper_wick2 >= 1.8 * body2) and (lower_wick2 <= 0.4 * body2) and (c2 < o2):
-        bear_pattern = "SHOOTING STAR 🌠🔴"
-    elif (c2 < o2) and (body2 >= 0.68 * full_range2):
-        bear_pattern = "STRONG BEARISH CANDLE 💪🔴"
+    # ATR 14
+    prev_c = c.shift(1)
+    tr = pd.concat([
+        df["high"] - df["low"],
+        (df["high"] - prev_c).abs(),
+        (df["low"] - prev_c).abs()
+    ], axis=1).max(axis=1)
+    df["atr"] = tr.ewm(alpha=1/14, adjust=False).mean()
 
-    return bull_pattern, bear_pattern
+    # Fixed Supertrend (10, 3)
+    df = compute_supertrend(df, period=10, multiplier=3.0)
 
+    # ADX 14
+    up = df["high"].diff()
+    dn = -df["low"].diff()
+    pdm = pd.Series(np.where((up > dn) & (up > 0), up, 0.0), index=df.index)
+    mdm = pd.Series(np.where((dn > up) & (dn > 0), dn, 0.0), index=df.index)
+    pdi = 100 * pdm.ewm(alpha=1/14, adjust=False).mean() / df["atr"].replace(0, np.nan)
+    mdi = 100 * mdm.ewm(alpha=1/14, adjust=False).mean() / df["atr"].replace(0, np.nan)
+    dx = 100 * (pdi - mdi).abs() / (pdi + mdi).replace(0, np.nan)
+    df["adx"] = dx.ewm(alpha=1/14, adjust=False).mean()
 
-def calc_crypto_anti_hunt_sl(df, df_daily, entry, side, atr, dec, tick):
-    if pd.isna(atr) or atr <= 0:
-        atr = entry * 0.005
+    # Volume Average
+    df["vol_ma"] = df["volume"].rolling(20).mean()
+    df["vol_ratio"] = df["volume"] / df["vol_ma"].replace(0, np.nan)
 
-    swing_low = float(df["Low"].iloc[-17:-2].min())
-    swing_high = float(df["High"].iloc[-17:-2].max())
-    sr_lookback = df.iloc[-12:-2]
-    res_top = float(sr_lookback["High"].max())
-    sup_bot = float(sr_lookback["Low"].min())
-
-    pdh = float(df_daily["High"].iloc[-2]) if df_daily is not None and len(df_daily) >= 2 else None
-    pdl = float(df_daily["Low"].iloc[-2]) if df_daily is not None and len(df_daily) >= 2 else None
-
-    if side == "BUY":
-        retail_floor = min(swing_low, sup_bot)
-        raw_sl = min(retail_floor - (0.75 * atr), entry - (1.30 * atr))
-        if pdl and abs(raw_sl - pdl) < (0.55 * atr):
-            raw_sl = min(raw_sl, pdl - (0.40 * atr))
-        raw_sl -= (3 * tick)
-        sl = round(raw_sl, dec)
-        risk = max(entry - sl, 0.8 * atr)
-        t1 = round(entry + (1.6 * risk), dec)
-        t2 = round(entry + (2.6 * risk), dec)
-        t3 = round(entry + (4.0 * risk), dec)
-        sl_reason = f"Below Swing Low ({round(swing_low, dec)}) & SR Sup ({round(sup_bot, dec)})"
-        if pdl:
-            sl_reason += f" | PDL ({round(pdl, dec)}) Safe"
-    else:
-        retail_ceil = max(swing_high, res_top)
-        raw_sl = max(retail_ceil + (0.75 * atr), entry + (1.30 * atr))
-        if pdh and abs(raw_sl - pdh) < (0.55 * atr):
-            raw_sl = max(raw_sl, pdh + (0.40 * atr))
-        raw_sl += (3 * tick)
-        sl = round(raw_sl, dec)
-        risk = max(sl - entry, 0.8 * atr)
-        t1 = round(entry - (1.6 * risk), dec)
-        t2 = round(entry - (2.6 * risk), dec)
-        t3 = round(entry - (4.0 * risk), dec)
-        sl_reason = f"Above Swing High ({round(swing_high, dec)}) & SR Res ({round(res_top, dec)})"
-        if pdh:
-            sl_reason += f" | PDH ({round(pdh, dec)}) Safe"
-
-    sl_pct = round((abs(entry - sl) / max(entry, 1e-9)) * 100, 2)
-    t1_pct = round((abs(t1 - entry) / max(entry, 1e-9)) * 100, 2)
-    return sl, t1, t2, t3, sl_pct, t1_pct, sl_reason
+    return df
 
 
-def scan_tf_catchup(df, df_daily, meta, tf_label):
-    if df is None or len(df) < 55:
-        return None
+# ========================================================
+# PRO SMC DETECTORS: SWEEP + ENGULFING + FVG + FIBONACCI 61.8%
+# ========================================================
 
-    df = add_indicators(df.copy())
-    curr = df.iloc[-2]
-    recent_3 = df.iloc[-4:-1]
-    sr_zone = df.iloc[-12:-2]
+def ema_9_15_crossed(df, direction="LONG", lookback=5):
+    for i in range(1, lookback + 1):
+        cur = df.iloc[-i]
+        prev = df.iloc[-i - 1]
+        if direction == "LONG":
+            if prev["ema9"] <= prev["ema15"] and cur["ema9"] > cur["ema15"]:
+                return True
+        else:
+            if prev["ema9"] >= prev["ema15"] and cur["ema9"] < cur["ema15"]:
+                return True
+    return False
 
-    res_top = float(sr_zone["High"].max())
-    res_bot = float(sr_zone[["Open", "Close"]].max(axis=1).max())
-    sup_bot = float(sr_zone["Low"].min())
-    sup_top = float(sr_zone[["Open", "Close"]].min(axis=1).min())
 
-    price = float(curr["Close"])
-    ema9, ema15, ema50 = float(curr["ema9"]), float(curr["ema15"]), float(curr["ema50"])
-    rsi = float(curr["rsi"]) if not pd.isna(curr["rsi"]) else 50.0
-    adx = float(curr["adx"]) if not pd.isna(curr["adx"]) else 15.0
-    atr = float(curr["atr"]) if not pd.isna(curr["atr"]) else price * 0.004
-    st = int(curr["supertrend"])
-    macd_h = float(curr["macd_hist"]) if not pd.isna(curr["macd_hist"]) else 0.0
+def detect_liquidity_sweep(df):
+    """Stop-Loss Hunting / Fake-Out Reversal on last 1-2 candles"""
+    c1 = df.iloc[-1]
+    c2 = df.iloc[-2]
+    sup = c1["sup_channel"]
+    res = c1["res_channel"]
 
-    if adx < CFG["min_adx"]:
-        return None
+    bull_sweep = (
+        ((c1["low"] < sup and c1["close"] > sup) or (c2["low"] < sup and c2["close"] > sup))
+        and c1["close"] > c1["open"]
+    )
+    bear_sweep = (
+        ((c1["high"] > res and c1["close"] < res) or (c2["high"] > res and c2["close"] < res))
+        and c1["close"] < c1["open"]
+    )
+    return bull_sweep, bear_sweep
 
-    bull_cross_catchup = (recent_3["ema9"] <= recent_3["ema15"]).any() and (ema9 > ema15)
-    bear_cross_catchup = (recent_3["ema9"] >= recent_3["ema15"]).any() and (ema9 < ema15)
-    res_break = price > res_top
-    sup_break = price < sup_bot
 
-    bull_candle, bear_candle = detect_candle_pattern(df)
+def detect_engulfing(df):
+    """Bullish & Bearish Engulfing Pattern (Institutional Order Block Creation)"""
+    c = df.iloc[-1]
+    p = df.iloc[-2]
+    p_body = abs(p["close"] - p["open"])
+    c_body = abs(c["close"] - c["open"])
+    if p_body <= 0:
+        return False, False
 
-    side = None
-    trigger_notes = []
-    score = 0
+    bull_engulf = (
+        p["close"] < p["open"]
+        and c["close"] > c["open"]
+        and c["open"] <= p["close"]
+        and c["close"] >= p["open"]
+        and c_body >= (1.1 * p_body)
+    )
+    bear_engulf = (
+        p["close"] > p["open"]
+        and c["close"] < c["open"]
+        and c["open"] >= p["close"]
+        and c["close"] <= p["open"]
+        and c_body >= (1.1 * p_body)
+    )
+    return bull_engulf, bear_engulf
 
-    # SMART BALANCED BUY: EMA 9/15 Cross ya SR Breakout + Momentum (MACD > 0 & RSI 45-76)
-    if (ema9 > ema15) and (bull_cross_catchup or res_break) and (macd_h > 0) and (45 <= rsi <= 76):
-        if (st == 1) or (price > ema50):
-            side = "BUY"
-            if res_break:
-                trigger_notes.append("SR Resistance Breakout 🚀")
-            if bull_cross_catchup:
-                trigger_notes.append("EMA 9/15 Bullish Cross ⚡")
-            if bull_candle:
-                trigger_notes.append(bull_candle)
-            bonus = (8 if (st == 1 and price > ema50) else 0) + (6 if bull_candle else 0) + (6 if res_break else 0)
-            score = int(min(100, 74 + (adx - 16) + bonus))
 
-    # SMART BALANCED SELL: EMA 9/15 Cross ya SR Breakdown + Momentum (MACD < 0 & RSI 24-55)
-    elif (ema9 < ema15) and (bear_cross_catchup or sup_break) and (macd_h < 0) and (24 <= rsi <= 55):
-        if (st == -1) or (price < ema50):
-            side = "SELL"
-            if sup_break:
-                trigger_notes.append("SR Support Breakdown 📉")
-            if bear_cross_catchup:
-                trigger_notes.append("EMA 9/15 Bearish Cross ⚡")
-            if bear_candle:
-                trigger_notes.append(bear_candle)
-            bonus = (8 if (st == -1 and price < ema50) else 0) + (6 if bear_candle else 0) + (6 if sup_break else 0)
-            score = int(min(100, 74 + (adx - 16) + bonus))
+def detect_fvg_retest(df):
+    """Fair Value Gap (FVG) Imbalance Retest & Bounce within recent 8 candles"""
+    c = df.iloc[-1]
+    bull_fvg = False
+    bear_fvg = False
 
-    if not side:
-        return None
+    for idx in range(len(df) - 7, len(df) - 2):
+        if idx < 2:
+            continue
+        c1_fvg = df.iloc[idx - 2]
+        c3_fvg = df.iloc[idx]
 
-    dec, tick = meta["dec"], meta["tick"]
-    entry = round(price, dec)
-    sl, t1, t2, t3, sl_pct, t1_pct, sl_reason = calc_crypto_anti_hunt_sl(
-        df, df_daily, entry, side, atr, dec, tick
+        if c3_fvg["low"] > c1_fvg["high"]:
+            gap_low = c1_fvg["high"]
+            gap_high = c3_fvg["low"]
+            if c["low"] <= gap_high and c["close"] > gap_low and c["close"] > c["open"]:
+                bull_fvg = True
+
+        if c3_fvg["high"] < c1_fvg["low"]:
+            gap_high = c1_fvg["low"]
+            gap_low = c3_fvg["high"]
+            if c["high"] >= gap_low and c["close"] < gap_high and c["close"] < c["open"]:
+                bear_fvg = True
+
+    return bull_fvg, bear_fvg
+
+
+def detect_fibo_golden_pocket(df):
+    """Fibonacci 50% - 61.8% Golden Ratio Retracement Pullback"""
+    recent = df.iloc[-25:-1]
+    c = df.iloc[-1]
+    swing_high = recent["high"].max()
+    swing_low = recent["low"].min()
+    swing_range = swing_high - swing_low
+    if swing_range <= 0:
+        return False, False
+
+    fib_long_top = swing_high - (0.382 * swing_range)
+    fib_long_bot = swing_high - (0.650 * swing_range)
+    bull_fibo = (
+        c["ema9"] > c["ema15"]
+        and fib_long_bot <= c["low"] <= fib_long_top
+        and c["close"] > c["open"]
+        and c["close"] >= c["ema15"]
     )
 
+    fib_short_bot = swing_low + (0.382 * swing_range)
+    fib_short_top = swing_low + (0.650 * swing_range)
+    bear_fibo = (
+        c["ema9"] < c["ema15"]
+        and fib_short_bot <= c["high"] <= fib_short_top
+        and c["close"] < c["open"]
+        and c["close"] <= c["ema15"]
+    )
+
+    return bull_fibo, bear_fibo
+
+
+def format_price(price):
+    if price >= 1000:
+        return f"{price:,.2f}"
+    elif price >= 1:
+        return f"{price:.4f}"
+    elif price >= 0.01:
+        return f"{price:.6f}"
+    else:
+        return f"{price:.8f}"
+
+
+# ========================================================
+# PRO SMC + EMA 9/15 + FAST TARGET-1 CONFIRM ENGINE
+# ========================================================
+
+def analyze_pair(pair_name, yf_symbol):
+    df_15m, src = get_market_data(pair_name, yf_symbol, interval="15m")
+    if df_15m is None:
+        return None
+
+    df_15m = add_indicators(df_15m)
+    c15 = df_15m.iloc[-1]
+    p15 = df_15m.iloc[-2]
+
+    req = ["ema9", "ema15", "ema50", "res_channel", "sup_channel", "macd", "macd_sig", "supertrend_dir", "rsi", "atr", "adx", "vol_ratio"]
+    if any(pd.isna(c15[k]) for k in req):
+        return None
+
+    # 1. Anti-FOMO / Over-Extended Candle Filter
+    c_range = c15["high"] - c15["low"]
+    c_body = abs(c15["close"] - c15["open"])
+    if c_range <= 0 or (c_body / c_range) < 0.30:
+        return None
+    if c_body > (2.5 * c15["atr"]):
+        return None
+
+    # 2. Classic Setups: EMA 9/15 Cross / Bounce & SR Channel (10) Breakout
+    ema_cross_long = ema_9_15_crossed(df_15m, "LONG", lookback=5) and (c15["ema9"] > c15["ema15"])
+    ema_cross_short = ema_9_15_crossed(df_15m, "SHORT", lookback=5) and (c15["ema9"] < c15["ema15"])
+
+    sr_break_long = (c15["close"] > c15["res_channel"]) and (p15["close"] <= p15["res_channel"])
+    sr_break_short = (c15["close"] < c15["sup_channel"]) and (p15["close"] >= p15["sup_channel"])
+
+    ema_push_long = (c15["ema9"] > c15["ema15"]) and (c15["close"] > c15["ema9"]) and (p15["close"] <= p15["ema9"])
+    ema_push_short = (c15["ema9"] < c15["ema15"]) and (c15["close"] < c15["ema9"]) and (p15["close"] >= p15["ema9"])
+
+    # 3. Pro SMC Setups: Liquidity Sweep + Engulfing + FVG Retest + Fibo 61.8%
+    bull_sweep, bear_sweep = detect_liquidity_sweep(df_15m)
+    bull_engulf, bear_engulf = detect_engulfing(df_15m)
+    bull_fvg, bear_fvg = detect_fvg_retest(df_15m)
+    bull_fibo, bear_fibo = detect_fibo_golden_pocket(df_15m)
+
+    smc_long = bull_sweep or bull_engulf or bull_fvg or bull_fibo
+    smc_short = bear_sweep or bear_engulf or bear_fvg or bear_fibo
+
+    trigger_long = ema_cross_long or sr_break_long or ema_push_long or smc_long
+    trigger_short = ema_cross_short or sr_break_short or ema_push_short or smc_short
+
+    # 4. Trend & Momentum Confirmation
+    macd_long = (c15["macd"] > c15["macd_sig"]) or bull_sweep or bull_engulf
+    macd_short = (c15["macd"] < c15["macd_sig"]) or bear_sweep or bear_engulf
+
+    trend_long = (c15["supertrend_dir"] == 1) or (c15["close"] > c15["ema50"]) or bull_sweep
+    trend_short = (c15["supertrend_dir"] == -1) or (c15["close"] < c15["ema50"]) or bear_sweep
+
+    adx_ok = (c15["adx"] > 14.5) or bull_sweep or bear_sweep or bull_engulf or bear_engulf
+    if not adx_ok:
+        return None
+
+    long_confirmed = (
+        trigger_long
+        and macd_long
+        and trend_long
+        and c15["close"] > c15["open"]
+        and (40 <= c15["rsi"] <= 74)
+    )
+
+    short_confirmed = (
+        trigger_short
+        and macd_short
+        and trend_short
+        and c15["close"] < c15["open"]
+        and (26 <= c15["rsi"] <= 60)
+    )
+
+    if not long_confirmed and not short_confirmed:
+        return None
+
+    is_long = long_confirmed
+    entry = float(c15["close"])
+    atr = float(c15["atr"])
+    res_lvl = float(c15["res_channel"])
+    sup_lvl = float(c15["sup_channel"])
+
+    # Build Setup Labels
+    triggers_used = []
+    if (is_long and bull_sweep) or (not is_long and bear_sweep):
+        triggers_used.append("SMC Liquidity Sweep")
+    if (is_long and bull_engulf) or (not is_long and bear_engulf):
+        triggers_used.append("SMC Engulfing OB")
+    if (is_long and bull_fvg) or (not is_long and bear_fvg):
+        triggers_used.append("SMC FVG Retest")
+    if (is_long and bull_fibo) or (not is_long and bear_fibo):
+        triggers_used.append("Fibo 61.8% Pullback")
+    if (is_long and ema_cross_long) or (not is_long and ema_cross_short):
+        triggers_used.append("EMA 9/15 Cross")
+    elif (is_long and ema_push_long) or (not is_long and ema_push_short):
+        triggers_used.append("EMA 9/15 Bounce")
+    if (is_long and sr_break_long) or (not is_long and sr_break_short):
+        triggers_used.append("SR Channel(10) BOS")
+
+    setup_str = " + ".join(triggers_used[:3])
+
+    trend_used = []
+    if (is_long and c15["supertrend_dir"] == 1) or (not is_long and c15["supertrend_dir"] == -1):
+        trend_used.append("Supertrend")
+    if (is_long and c15["close"] > c15["ema50"]) or (not is_long and c15["close"] < c15["ema50"]):
+        trend_used.append("EMA 50")
+    if not trend_used:
+        trend_used.append("SMC Reversal")
+    trend_str = " & ".join(trend_used)
+
+    # Confluence Accuracy Score
+    score = 7.5
+    if len(triggers_used) >= 2:
+        score += 1.0
+    if len(triggers_used) >= 3:
+        score += 0.5
+    if len(trend_used) == 2:
+        score += 0.5
+    if c15["vol_ratio"] >= 1.2:
+        score += 0.5
+    score = min(score, 10.0)
+
+    # Confirmed Sniper Filter (Score >= 8.0)
+    if score < 8.0:
+        return None
+
+    # FAST TARGET 1 HIT (0.85x ATR Quick Hit before market turns)
+    if is_long:
+        t1 = entry + (0.85 * atr)
+        t2 = entry + (1.65 * atr)
+        t3 = entry + (2.50 * atr)
+        sl = min(sup_lvl, entry - (1.15 * atr))
+        t1_pct = ((t1 - entry) / entry) * 100
+        sl_pct = ((entry - sl) / entry) * 100
+    else:
+        t1 = entry - (0.85 * atr)
+        t2 = entry - (1.65 * atr)
+        t3 = entry - (2.50 * atr)
+        sl = max(res_lvl, entry + (1.15 * atr))
+        t1_pct = ((entry - t1) / entry) * 100
+        sl_pct = ((sl - entry) / entry) * 100
+
     return {
-        "tf": tf_label,
-        "side": side,
-        "score": score,
-        "triggers": " + ".join(trigger_notes) if trigger_notes else "EMA 9/15 + SR Channel Confirmed",
-        "entry": entry,
-        "sl": sl,
-        "t1": t1,
-        "t2": t2,
-        "t3": t3,
-        "sl_pct": sl_pct,
-        "t1_pct": t1_pct,
-        "sl_reason": sl_reason,
-        "res_zone": f"{round(res_bot, dec)}–{round(res_top, dec)}",
-        "sup_zone": f"{round(sup_bot, dec)}–{round(sup_top, dec)}",
-        "adx": round(adx, 1),
-        "rsi": round(rsi, 1),
+        "pair": pair_name,
+        "is_long": is_long,
+        "direction": "BUY / LONG" if is_long else "SELL / SHORT",
+        "score": round(score, 1),
+        "vol_ratio": round(float(c15["vol_ratio"]), 2),
+        "entry": format_price(entry),
+        "t1": format_price(t1),
+        "t2": format_price(t2),
+        "t3": format_price(t3),
+        "sl": format_price(sl),
+        "t1_pct": round(t1_pct, 2),
+        "sl_pct": round(sl_pct, 2),
+        "setup_str": setup_str,
+        "trend_str": trend_str,
+        "source": src
     }
 
 
-def analyze_crypto_pair(ticker, meta, state, now_ts):
-    cd_secs = CFG["cooldown_minutes"] * 60
-    if (now_ts - state.get("cooldowns", {}).get(ticker, 0)) < cd_secs:
-        return None
+def run_crypto_scan(state):
+    time_str = now_ist().strftime("%I:%M %p IST")
+    candidates = []
+    scanned = 0
 
-    try:
-        df_5m = yf.download(ticker, period="5d", interval="5m", progress=False)
-        df_1d = yf.download(ticker, period="1mo", interval="1d", progress=False)
-        if df_5m is None or df_5m.empty:
-            return None
-        if isinstance(df_5m.columns, pd.MultiIndex):
-            df_5m.columns = df_5m.columns.get_level_values(0)
-        if df_1d is not None and isinstance(df_1d.columns, pd.MultiIndex):
-            df_1d.columns = df_1d.columns.get_level_values(0)
+    for pair_name, yf_symbol in CRYPTO_PAIRS.items():
+        if is_in_cooldown(state, pair_name):
+            continue
+        scanned += 1
+        sig = analyze_pair(pair_name, yf_symbol)
+        if sig:
+            candidates.append(sig)
 
-        df_5m = df_5m[["Open", "High", "Low", "Close"]].dropna()
-        if len(df_5m) < 250:
-            return None
+    logging.info("Scanned %d coins | Found %d confirmed signals", scanned, len(candidates))
 
-        agg = {"Open": "first", "High": "max", "Low": "min", "Close": "last"}
-        df_10m = df_5m.resample("10min").agg(agg).dropna()
-        df_15m = df_5m.resample("15min").agg(agg).dropna()
-        df_20m = df_5m.resample("20min").agg(agg).dropna()
+    if not candidates:
+        return
 
-        s10 = scan_tf_catchup(df_10m, df_1d, meta, "10 MIN")
-        s15 = scan_tf_catchup(df_15m, df_1d, meta, "15 MIN")
-        s20 = scan_tf_catchup(df_20m, df_1d, meta, "20 MIN")
+    # Sabse high-accuracy & high-volume signals pehle
+    candidates.sort(key=lambda x: (-x["score"], -x["vol_ratio"]))
 
-        valid = [s for s in (s10, s15, s20) if s is not None]
-        if not valid:
-            return None
+    # Top 3 best signals per scan bhejein taaki spam na ho
+    for sig in candidates[:3]:
+        state["daily_count"] += 1
+        state["cooldowns"][sig["pair"]] = time.time()
 
-        valid.sort(key=lambda x: x["score"], reverse=True)
-        best = valid[0]
-        matched_tfs = [s["tf"] for s in valid if s["side"] == best["side"]]
-        best["tf_badge"] = " + ".join(matched_tfs)
-        if len(matched_tfs) >= 2:
-            best["score"] = min(100, best["score"] + 10)
-
-        best["ticker"] = ticker
-        best["pair_name"] = meta["name"]
-        return best
-    except Exception:
-        return None
-
-
-def run_crypto_bot():
-    ist = now_ist()
-    state = load_state()
-    now_ts = dt.datetime.now(dt.timezone.utc).timestamp()
-    found_signals = []
-
-    print(f"[{ist:%d-%b %I:%M %p IST}] CoinPulse 360 ON -> Scanning all {len(CRYPTO_PAIRS)} Top Crypto pairs...")
-
-    for ticker, meta in CRYPTO_PAIRS.items():
-        res = analyze_crypto_pair(ticker, meta, state, now_ts)
-        if res:
-            found_signals.append(res)
-
-    found_signals.sort(key=lambda x: x["score"], reverse=True)
-    sent = 0
-
-    for s in found_signals[:CFG["max_signals_per_run"]]:
-        side_icon = "BUY / LONG 🟢" if s["side"] == "BUY" else "SELL / SHORT 🔴"
+        emoji = "🟢" if sig["is_long"] else "🔴"
         msg = (
-            f"🪙 <b>COINPULSE 360 SIGNAL: {s['pair_name']} ({side_icon})</b>\n"
-            f"⏱️ <b>Confirmed Timeframe:</b> <b>{s['tf_badge']}</b>\n"
-            f"⭐ <b>Setup Score:</b> {s['score']}/100 (Smart Balanced ✅)\n"
-            f"⚡ <b>Confirmation:</b> {s['triggers']}\n"
-            f"━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"🎯 <b>Entry Price:</b> <b>${s['entry']}</b>\n"
-            f"🛡️ <b>Smart Anti-Hunt SL:</b> <b>${s['sl']}</b> (-{s['sl_pct']}%)\n"
-            f"   <i>({s['sl_reason']})</i>\n"
-            f"✅ <b>Target 1:</b> <b>${s['t1']}</b> (+{s['t1_pct']}%)\n"
-            f"✅ <b>Target 2:</b> <b>${s['t2']}</b>\n"
-            f"✅ <b>Target 3:</b> <b>${s['t3']}</b>\n"
-            f"━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"🧱 <b>SR Channel (10):</b> Res {s['res_zone']} | Sup {s['sup_zone']}\n"
-            f"📊 <b>Tech Strength:</b> ADX {s['adx']} | RSI {s['rsi']} | MACD ✅\n"
-            f"⏰ <b>Scan Time:</b> {ist:%d-%b %I:%M %p IST}"
+            f"{emoji} <b>PRO SMC FAST TARGET-1 SIGNAL</b>\n\n"
+            f"🪙 Pair: <b>{sig['pair']}</b> (CoinDCX / CoinSwitch)\n"
+            f"📈 Action: <b>{sig['direction']}</b>\n"
+            f"⭐ Accuracy: <b>{sig['score']}/10</b>\n"
+            f"⚙️ Leverage: <b>3x - 5x Isolated</b>\n"
+            f"🎯 Entry: <b>${sig['entry']}</b>\n\n"
+            f"⚡ <b>FAST TARGET 1: ${sig['t1']}</b> (+{sig['t1_pct']}%)\n"
+            f"✅ Target 2: <b>${sig['t2']}</b>\n"
+            f"✅ Target 3: <b>${sig['t3']}</b>\n"
+            f"🛡️ Stop-Loss: <b>${sig['sl']}</b> (-{sig['sl_pct']}%)\n\n"
+            f"📐 Setup: <b>{sig['setup_str']}</b>\n"
+            f"📊 Confirm: <b>{sig['trend_str']}</b>\n"
+            f"📡 Data: {sig['source']} | ⏰ {time_str}\n"
+            f"💡 <i>Target 1 hit hote hi profit book karein!</i>"
         )
         send_telegram(msg)
-        state.setdefault("cooldowns", {})[s["ticker"]] = now_ts
-        sent += 1
 
+
+def main():
+    state = load_state()
+    run_crypto_scan(state)
     save_state(state)
-    print(f"[{ist:%d-%b %I:%M %p IST}] Scan Complete. CoinPulse 360 Signals Sent: {sent}. Bot going OFF until next trigger.")
 
 
 if __name__ == "__main__":
-    run_crypto_bot()
+    main()

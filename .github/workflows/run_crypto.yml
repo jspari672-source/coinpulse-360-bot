@@ -1,8 +1,9 @@
-name: CoinPulse 360 Master Bot
+name: CoinPulse 360
 
 on:
   schedule:
     - cron: '*/15 * * * *'
+    - cron: '*/20 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -15,8 +16,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0 # Yeh zaroori hai taaki puri history mile
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -24,24 +23,14 @@ jobs:
           python-version: '3.11'
 
       - name: Install dependencies
-        run: pip install ccxt pandas numpy requests
+        run: pip install yfinance pandas numpy requests
 
-      - name: Run CoinPulse 360 (Continuous 14 Mins)
-        run: |
-          python crypto_futures_bot.py --loop &
-          BOT_PID=$!
-          sleep 840
-          kill $BOT_PID || true
+      - name: Run CoinPulse 360
+        run: python crypto_futures_bot.py
 
-      - name: Save Bot State (Force Pull & Push)
+      - name: Save Bot State
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          # State file ko save karein
-          git add coinpulse_state.json || true
-          # Agar file mein koi change hai toh commit karein
-          git diff --quiet && git diff --staged --quiet || (git commit -m "Auto-update state [skip ci]")
-          # Remote se latest changes pull karein (bina conflict ke)
-          git pull --rebase origin main || true
-          # Force push karein taaki koi error na aaye
-          git push origin main --force
+          git add crypto_state.json
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Update crypto_state.json [skip ci]" && git push)

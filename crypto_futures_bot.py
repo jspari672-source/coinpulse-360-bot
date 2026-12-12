@@ -397,7 +397,7 @@ def analyze(symbol):
         and c5.close > c5.open
         and c5.close > c5.ema50
         and (44 <= c5.rsi <= 69)
-        and c5.adx >= 14
+        and c5.adx >= 11
         and c5.vol_ratio >= 1.0
     )
     short_sniper = (
@@ -406,7 +406,7 @@ def analyze(symbol):
         and c5.close < c5.open
         and c5.close < c5.ema50
         and (31 <= c5.rsi <= 56)
-        and c5.adx >= 14
+        and c5.adx >= 11
         and c5.vol_ratio >= 1.0
     )
 

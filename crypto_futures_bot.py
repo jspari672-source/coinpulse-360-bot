@@ -11,9 +11,9 @@ import yfinance as yf
 import requests
 
 # ========================================================
-# COINPULSE 360 PRO SMC BOT (SMC + EMA 9/15 + FIBO + FAST TARGET-1)
-# Setups: EMA 9/15 Cross/Bounce | SR(10) Breakout | Liquidity Sweep |
-#         Bullish/Bearish Engulfing | FVG Retest | Fibo 50%-61.8% Golden Pocket
+# COINPULSE 360 PRO SMC BOT
+# Strategy: SMC Liquidity Sweep + EMA 50 + Supertrend + MACD + ADX & RSI
+# Risk Management: Fixed-Point Strict SL & 3-Tier Profit Booking (T1, T2, T3)
 # ========================================================
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -300,7 +300,7 @@ def get_market_data(pair_name, yf_symbol, interval="15m"):
 
 
 # ========================================================
-# INDICATORS: EMA 9/15 + SR CHANNEL + MACD + SUPERTREND + ADX
+# INDICATORS: EMA 50 + SUPERTREND + MACD + ADX + RSI
 # ========================================================
 
 def compute_supertrend(df, period=10, multiplier=3.0):
@@ -336,14 +336,12 @@ def compute_supertrend(df, period=10, multiplier=3.0):
 def add_indicators(df):
     c = df["close"]
 
-    # EMA 9, EMA 15 & EMA 50
-    df["ema9"] = c.ewm(span=9, adjust=False).mean()
-    df["ema15"] = c.ewm(span=15, adjust=False).mean()
+    # EMA 50 Trend Filter
     df["ema50"] = c.ewm(span=50, adjust=False).mean()
 
-    # SR Channel (10-candle Resistance & Support Breakout / Liquidity Pool)
-    df["res_channel"] = df["high"].rolling(10).max().shift(1)
-    df["sup_channel"] = df["low"].rolling(10).min().shift(1)
+    # Liquidity Pool Levels (10-candle High & Low)
+    df["liq_high"] = df["high"].rolling(10).max().shift(1)
+    df["liq_low"] = df["low"].rolling(10).min().shift(1)
 
     # MACD Momentum (12, 26, 9)
     ema12 = c.ewm(span=12, adjust=False).mean()
@@ -368,7 +366,7 @@ def add_indicators(df):
     ], axis=1).max(axis=1)
     df["atr"] = tr.ewm(alpha=1/14, adjust=False).mean()
 
-    # Fixed Supertrend (10, 3)
+    # Supertrend (10, 3)
     df = compute_supertrend(df, period=10, multiplier=3.0)
 
     # ADX 14
@@ -389,28 +387,15 @@ def add_indicators(df):
 
 
 # ========================================================
-# PRO SMC DETECTORS: SWEEP + ENGULFING + FVG + FIBONACCI 61.8%
+# 1. SMC LIQUIDITY SWEEP DETECTOR
 # ========================================================
-
-def ema_9_15_crossed(df, direction="LONG", lookback=5):
-    for i in range(1, lookback + 1):
-        cur = df.iloc[-i]
-        prev = df.iloc[-i - 1]
-        if direction == "LONG":
-            if prev["ema9"] <= prev["ema15"] and cur["ema9"] > cur["ema15"]:
-                return True
-        else:
-            if prev["ema9"] >= prev["ema15"] and cur["ema9"] < cur["ema15"]:
-                return True
-    return False
-
 
 def detect_liquidity_sweep(df):
     """Stop-Loss Hunting / Fake-Out Reversal on last 1-2 candles"""
     c1 = df.iloc[-1]
     c2 = df.iloc[-2]
-    sup = c1["sup_channel"]
-    res = c1["res_channel"]
+    sup = c1["liq_low"]
+    res = c1["liq_high"]
 
     bull_sweep = (
         ((c1["low"] < sup and c1["close"] > sup) or (c2["low"] < sup and c2["close"] > sup))
@@ -420,91 +405,7 @@ def detect_liquidity_sweep(df):
         ((c1["high"] > res and c1["close"] < res) or (c2["high"] > res and c2["close"] < res))
         and c1["close"] < c1["open"]
     )
-    return bull_sweep, bear_sweep
-
-
-def detect_engulfing(df):
-    """Bullish & Bearish Engulfing Pattern (Institutional Order Block Creation)"""
-    c = df.iloc[-1]
-    p = df.iloc[-2]
-    p_body = abs(p["close"] - p["open"])
-    c_body = abs(c["close"] - c["open"])
-    if p_body <= 0:
-        return False, False
-
-    bull_engulf = (
-        p["close"] < p["open"]
-        and c["close"] > c["open"]
-        and c["open"] <= p["close"]
-        and c["close"] >= p["open"]
-        and c_body >= (1.1 * p_body)
-    )
-    bear_engulf = (
-        p["close"] > p["open"]
-        and c["close"] < c["open"]
-        and c["open"] >= p["close"]
-        and c["close"] <= p["open"]
-        and c_body >= (1.1 * p_body)
-    )
-    return bull_engulf, bear_engulf
-
-
-def detect_fvg_retest(df):
-    """Fair Value Gap (FVG) Imbalance Retest & Bounce within recent 8 candles"""
-    c = df.iloc[-1]
-    bull_fvg = False
-    bear_fvg = False
-
-    for idx in range(len(df) - 7, len(df) - 2):
-        if idx < 2:
-            continue
-        c1_fvg = df.iloc[idx - 2]
-        c3_fvg = df.iloc[idx]
-
-        if c3_fvg["low"] > c1_fvg["high"]:
-            gap_low = c1_fvg["high"]
-            gap_high = c3_fvg["low"]
-            if c["low"] <= gap_high and c["close"] > gap_low and c["close"] > c["open"]:
-                bull_fvg = True
-
-        if c3_fvg["high"] < c1_fvg["low"]:
-            gap_high = c1_fvg["low"]
-            gap_low = c3_fvg["high"]
-            if c["high"] >= gap_low and c["close"] < gap_high and c["close"] < c["open"]:
-                bear_fvg = True
-
-    return bull_fvg, bear_fvg
-
-
-def detect_fibo_golden_pocket(df):
-    """Fibonacci 50% - 61.8% Golden Ratio Retracement Pullback"""
-    recent = df.iloc[-25:-1]
-    c = df.iloc[-1]
-    swing_high = recent["high"].max()
-    swing_low = recent["low"].min()
-    swing_range = swing_high - swing_low
-    if swing_range <= 0:
-        return False, False
-
-    fib_long_top = swing_high - (0.382 * swing_range)
-    fib_long_bot = swing_high - (0.650 * swing_range)
-    bull_fibo = (
-        c["ema9"] > c["ema15"]
-        and fib_long_bot <= c["low"] <= fib_long_top
-        and c["close"] > c["open"]
-        and c["close"] >= c["ema15"]
-    )
-
-    fib_short_bot = swing_low + (0.382 * swing_range)
-    fib_short_top = swing_low + (0.650 * swing_range)
-    bear_fibo = (
-        c["ema9"] < c["ema15"]
-        and fib_short_bot <= c["high"] <= fib_short_top
-        and c["close"] < c["open"]
-        and c["close"] <= c["ema15"]
-    )
-
-    return bull_fibo, bear_fibo
+    return bool(bull_sweep), bool(bear_sweep)
 
 
 def format_price(price):
@@ -519,7 +420,7 @@ def format_price(price):
 
 
 # ========================================================
-# PRO SMC + EMA 9/15 + FAST TARGET-1 CONFIRM ENGINE
+# MAIN ENGINE: SMC SWEEP + EMA 50 + SUPERTREND + MACD + ADX/RSI
 # ========================================================
 
 def analyze_pair(pair_name, yf_symbol):
@@ -529,68 +430,38 @@ def analyze_pair(pair_name, yf_symbol):
 
     df_15m = add_indicators(df_15m)
     c15 = df_15m.iloc[-1]
-    p15 = df_15m.iloc[-2]
 
-    req = ["ema9", "ema15", "ema50", "res_channel", "sup_channel", "macd", "macd_sig", "supertrend_dir", "rsi", "atr", "adx", "vol_ratio"]
-    if any(pd.isna(c15[k]) for k in req):
+    req = ["ema50", "liq_high", "liq_low", "macd", "macd_sig", "supertrend_dir", "rsi", "atr", "adx", "vol_ratio"]
+    if any(pd.isna(c15[k]) for k in req) or c15["atr"] <= 0:
         return None
 
-    # 1. Anti-FOMO / Over-Extended Candle Filter
-    c_range = c15["high"] - c15["low"]
-    c_body = abs(c15["close"] - c15["open"])
-    if c_range <= 0 or (c_body / c_range) < 0.30:
-        return None
-    if c_body > (2.5 * c15["atr"]):
-        return None
-
-    # 2. Classic Setups: EMA 9/15 Cross / Bounce & SR Channel (10) Breakout
-    ema_cross_long = ema_9_15_crossed(df_15m, "LONG", lookback=5) and (c15["ema9"] > c15["ema15"])
-    ema_cross_short = ema_9_15_crossed(df_15m, "SHORT", lookback=5) and (c15["ema9"] < c15["ema15"])
-
-    sr_break_long = (c15["close"] > c15["res_channel"]) and (p15["close"] <= p15["res_channel"])
-    sr_break_short = (c15["close"] < c15["sup_channel"]) and (p15["close"] >= p15["sup_channel"])
-
-    ema_push_long = (c15["ema9"] > c15["ema15"]) and (c15["close"] > c15["ema9"]) and (p15["close"] <= p15["ema9"])
-    ema_push_short = (c15["ema9"] < c15["ema15"]) and (c15["close"] < c15["ema9"]) and (p15["close"] >= p15["ema9"])
-
-    # 3. Pro SMC Setups: Liquidity Sweep + Engulfing + FVG Retest + Fibo 61.8%
+    # 1. SMC Liquidity Sweep
     bull_sweep, bear_sweep = detect_liquidity_sweep(df_15m)
-    bull_engulf, bear_engulf = detect_engulfing(df_15m)
-    bull_fvg, bear_fvg = detect_fvg_retest(df_15m)
-    bull_fibo, bear_fibo = detect_fibo_golden_pocket(df_15m)
+    if not bull_sweep and not bear_sweep:
+        return None
 
-    smc_long = bull_sweep or bull_engulf or bull_fvg or bull_fibo
-    smc_short = bear_sweep or bear_engulf or bear_fvg or bear_fibo
+    # 2. EMA 50 Trend Filter
+    ema50_long = c15["close"] > c15["ema50"]
+    ema50_short = c15["close"] < c15["ema50"]
 
-    trigger_long = ema_cross_long or sr_break_long or ema_push_long or smc_long
-    trigger_short = ema_cross_short or sr_break_short or ema_push_short or smc_short
+    # 3. Supertrend Indicator
+    st_long = c15["supertrend_dir"] == 1
+    st_short = c15["supertrend_dir"] == -1
 
-    # 4. Trend & Momentum Confirmation
-    macd_long = (c15["macd"] > c15["macd_sig"]) or bull_sweep or bull_engulf
-    macd_short = (c15["macd"] < c15["macd_sig"]) or bear_sweep or bear_engulf
+    # 4. MACD Momentum Confirmation
+    macd_long = c15["macd"] > c15["macd_sig"]
+    macd_short = c15["macd"] < c15["macd_sig"]
 
-    trend_long = (c15["supertrend_dir"] == 1) or (c15["close"] > c15["ema50"]) or bull_sweep
-    trend_short = (c15["supertrend_dir"] == -1) or (c15["close"] < c15["ema50"]) or bear_sweep
+    # 5. ADX & RSI Filter
+    adx_ok = c15["adx"] >= 14.5
+    rsi_long = 42 <= c15["rsi"] <= 70
+    rsi_short = 30 <= c15["rsi"] <= 58
 
-    adx_ok = (c15["adx"] > 14.5) or bull_sweep or bear_sweep or bull_engulf or bear_engulf
     if not adx_ok:
         return None
 
-    long_confirmed = (
-        trigger_long
-        and macd_long
-        and trend_long
-        and c15["close"] > c15["open"]
-        and (40 <= c15["rsi"] <= 74)
-    )
-
-    short_confirmed = (
-        trigger_short
-        and macd_short
-        and trend_short
-        and c15["close"] < c15["open"]
-        and (26 <= c15["rsi"] <= 60)
-    )
+    long_confirmed = bull_sweep and ema50_long and st_long and macd_long and rsi_long
+    short_confirmed = bear_sweep and ema50_short and st_short and macd_short and rsi_short
 
     if not long_confirmed and not short_confirmed:
         return None
@@ -598,84 +469,65 @@ def analyze_pair(pair_name, yf_symbol):
     is_long = long_confirmed
     entry = float(c15["close"])
     atr = float(c15["atr"])
-    res_lvl = float(c15["res_channel"])
-    sup_lvl = float(c15["sup_channel"])
 
-    # Build Setup Labels
-    triggers_used = []
-    if (is_long and bull_sweep) or (not is_long and bear_sweep):
-        triggers_used.append("SMC Liquidity Sweep")
-    if (is_long and bull_engulf) or (not is_long and bear_engulf):
-        triggers_used.append("SMC Engulfing OB")
-    if (is_long and bull_fvg) or (not is_long and bear_fvg):
-        triggers_used.append("SMC FVG Retest")
-    if (is_long and bull_fibo) or (not is_long and bear_fibo):
-        triggers_used.append("Fibo 61.8% Pullback")
-    if (is_long and ema_cross_long) or (not is_long and ema_cross_short):
-        triggers_used.append("EMA 9/15 Cross")
-    elif (is_long and ema_push_long) or (not is_long and ema_push_short):
-        triggers_used.append("EMA 9/15 Bounce")
-    if (is_long and sr_break_long) or (not is_long and sr_break_short):
-        triggers_used.append("SR Channel(10) BOS")
+    # 6. Fixed-Point Strict SL & 3-Tier Profit Booking (T1, T2, T3)
+    risk_pts = round(1.0 * atr, 8)
+    t1_pts = round(1.35 * risk_pts, 8)
+    t2_pts = round(2.35 * risk_pts, 8)
+    t3_pts = round(3.50 * risk_pts, 8)
 
-    setup_str = " + ".join(triggers_used[:3])
+    if is_long:
+        sl = entry - risk_pts
+        t1 = entry + t1_pts
+        t2 = entry + t2_pts
+        t3 = entry + t3_pts
+    else:
+        sl = entry + risk_pts
+        t1 = entry - t1_pts
+        t2 = entry - t2_pts
+        t3 = entry - t3_pts
 
-    trend_used = []
-    if (is_long and c15["supertrend_dir"] == 1) or (not is_long and c15["supertrend_dir"] == -1):
-        trend_used.append("Supertrend")
-    if (is_long and c15["close"] > c15["ema50"]) or (not is_long and c15["close"] < c15["ema50"]):
-        trend_used.append("EMA 50")
-    if not trend_used:
-        trend_used.append("SMC Reversal")
-    trend_str = " & ".join(trend_used)
+    t1_pct = (t1_pts / entry) * 100
+    t2_pct = (t2_pts / entry) * 100
+    t3_pct = (t3_pts / entry) * 100
+    sl_pct = (risk_pts / entry) * 100
 
-    # Confluence Accuracy Score
+    # 7. Accuracy Score Engine (Base 7.5 + Confirmations)
     score = 7.5
-    if len(triggers_used) >= 2:
-        score += 1.0
-    if len(triggers_used) >= 3:
+    score += 0.5  # Supertrend + EMA 50 aligned
+    score += 0.5  # MACD momentum confirmed
+    if c15["adx"] >= 18.0:
         score += 0.5
-    if len(trend_used) == 2:
+    if (is_long and 48 <= c15["rsi"] <= 64) or (not is_long and 36 <= c15["rsi"] <= 52):
         score += 0.5
     if c15["vol_ratio"] >= 1.2:
         score += 0.5
-    score = min(score, 10.0)
+    score = round(min(score, 10.0), 1)
 
-    # Confirmed Sniper Filter (Score >= 8.0)
     if score < 8.0:
         return None
-
-    # FAST TARGET 1 HIT (0.85x ATR Quick Hit before market turns)
-    if is_long:
-        t1 = entry + (0.85 * atr)
-        t2 = entry + (1.65 * atr)
-        t3 = entry + (2.50 * atr)
-        sl = min(sup_lvl, entry - (1.15 * atr))
-        t1_pct = ((t1 - entry) / entry) * 100
-        sl_pct = ((entry - sl) / entry) * 100
-    else:
-        t1 = entry - (0.85 * atr)
-        t2 = entry - (1.65 * atr)
-        t3 = entry - (2.50 * atr)
-        sl = max(res_lvl, entry + (1.15 * atr))
-        t1_pct = ((entry - t1) / entry) * 100
-        sl_pct = ((sl - entry) / entry) * 100
 
     return {
         "pair": pair_name,
         "is_long": is_long,
         "direction": "BUY / LONG" if is_long else "SELL / SHORT",
-        "score": round(score, 1),
-        "vol_ratio": round(float(c15["vol_ratio"]), 2),
+        "score": score,
+        "adx": round(float(c15["adx"]), 1),
+        "rsi": round(float(c15["rsi"]), 1),
         "entry": format_price(entry),
         "t1": format_price(t1),
         "t2": format_price(t2),
         "t3": format_price(t3),
         "sl": format_price(sl),
+        "t1_pts": format_price(t1_pts),
+        "t2_pts": format_price(t2_pts),
+        "t3_pts": format_price(t3_pts),
+        "sl_pts": format_price(risk_pts),
         "t1_pct": round(t1_pct, 2),
+        "t2_pct": round(t2_pct, 2),
+        "t3_pct": round(t3_pct, 2),
         "sl_pct": round(sl_pct, 2),
-        "setup_str": setup_str,
-        "trend_str": trend_str,
+        "vol_ratio": round(float(c15["vol_ratio"]), 2),
         "source": src
     }
 
@@ -698,30 +550,28 @@ def run_crypto_scan(state):
     if not candidates:
         return
 
-    # Sabse high-accuracy & high-volume signals pehle
     candidates.sort(key=lambda x: (-x["score"], -x["vol_ratio"]))
 
-    # Top 3 best signals per scan bhejein taaki spam na ho
     for sig in candidates[:3]:
         state["daily_count"] += 1
         state["cooldowns"][sig["pair"]] = time.time()
 
         emoji = "🟢" if sig["is_long"] else "🔴"
         msg = (
-            f"{emoji} <b>PRO SMC FAST TARGET-1 SIGNAL</b>\n\n"
+            f"{emoji} <b>COINPULSE 360 PRO SMC ({sig['score']}/10)</b>\n\n"
             f"🪙 Pair: <b>{sig['pair']}</b> (CoinDCX / CoinSwitch)\n"
-            f"📈 Action: <b>{sig['direction']}</b>\n"
-            f"⭐ Accuracy: <b>{sig['score']}/10</b>\n"
+            f"📊 Action: <b>{sig['direction']}</b>\n"
+            f"📈 ADX: <b>{sig['adx']}</b> | RSI: <b>{sig['rsi']}</b>\n"
             f"⚙️ Leverage: <b>3x - 5x Isolated</b>\n"
-            f"🎯 Entry: <b>${sig['entry']}</b>\n\n"
-            f"⚡ <b>FAST TARGET 1: ${sig['t1']}</b> (+{sig['t1_pct']}%)\n"
-            f"✅ Target 2: <b>${sig['t2']}</b>\n"
-            f"✅ Target 3: <b>${sig['t3']}</b>\n"
-            f"🛡️ Stop-Loss: <b>${sig['sl']}</b> (-{sig['sl_pct']}%)\n\n"
-            f"📐 Setup: <b>{sig['setup_str']}</b>\n"
-            f"📊 Confirm: <b>{sig['trend_str']}</b>\n"
+            f"💰 Entry: <b>${sig['entry']}</b>\n\n"
+            f"⚡ T1: <b>${sig['t1']}</b> (+${sig['t1_pts']} | +{sig['t1_pct']}%)\n"
+            f"⚡ T2: <b>${sig['t2']}</b> (+${sig['t2_pts']} | +{sig['t2_pct']}%)\n"
+            f"⚡ T3: <b>${sig['t3']}</b> (+${sig['t3_pts']} | +{sig['t3_pct']}%)\n"
+            f"🛡️ Strict SL: <b>${sig['sl']}</b> (-${sig['sl_pts']} | -{sig['sl_pct']}%)\n\n"
+            f"📐 Setup: <b>Liquidity Sweep</b>\n"
+            f"✅ Confirm: <b>MACD + Supertrend + EMA 50</b>\n"
             f"📡 Data: {sig['source']} | ⏰ {time_str}\n"
-            f"💡 <i>Target 1 hit hote hi profit book karein!</i>"
+            f"💡 <i>T1 hit par 50% book + SL Entry par trail karein!</i>"
         )
         send_telegram(msg)
 

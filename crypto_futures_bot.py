@@ -438,15 +438,19 @@ def fetch_yahoo_klines(yf_symbol, interval="15m", period="5d"):
 
 
 def get_market_data(pair_name, yf_symbol, interval="15m"):
-    df, src = fetch_kucoin_klines(pair_name, limit=150)
-    if df is not None:
-        return df, src
-    df, src = fetch_okx_klines(pair_name, limit=150)
-    if df is not None:
-        return df, src
+    # 1. Binance sabse pehle
     df, src = fetch_binance_klines(pair_name, interval=interval, limit=150)
     if df is not None:
         return df, src
+    # 2. KuCoin
+    df, src = fetch_kucoin_klines(pair_name, limit=150)
+    if df is not None:
+        return df, src
+    # 3. OKX
+    df, src = fetch_okx_klines(pair_name, limit=150)
+    if df is not None:
+        return df, src
+    # 4. Yahoo
     return fetch_yahoo_klines(yf_symbol, interval=interval, period="5d")
 
 

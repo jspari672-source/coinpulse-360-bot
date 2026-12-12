@@ -13,16 +13,22 @@ import pandas as pd
 import requests
 
 # ============================================================
-# CRYPTO ULTIMATE PRO BOT (A TO Z COINS)
+# ULTIMATE PRO BOT (1H + 30m + 15m ENTRY) - A TO Z COINS
 # ============================================================
 
 BASE_DIR = Path(__file__).resolve().parent
 STATE_FILE = BASE_DIR / "coinpulse_state.json"
 
-TOKEN = os.getenv("TELEGRAM_TOKEN", "9221211203:AAFTZf2XXYeUOKQm8rKda-oghMwxUtTgtcA").strip()
-CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "8614440597").strip()
+# --- TELEGRAM TOKEN (CoinPulse 360) ---
+TOKEN = "9221211203:AAFTZf2XXYeUOKQm8rKda-oghMwxUtTgtcA"
+CHAT_ID = "8614440597"
 
 IST = timezone(timedelta(hours=5, minutes=30))
+
+# --- NAYE TIMEFRAMES ---
+TIMEFRAME_ENTRY = "15m"  # Entry 15 minute par
+TIMEFRAME_CONF_1 = "30m" # Confirmation 30 minute
+TIMEFRAME_CONF_2 = "1h"  # Master Trend 1 hour
 
 MIN_SCORE = 9.5  
 MAX_OPEN_TRADES = 5
@@ -31,7 +37,7 @@ MAX_DAILY_LOSSES = 3
 SCAN_INTERVAL = 60
 LAST_UPDATE_ID = 0
 
-# A TO Z TOP 250+ LIQUID COINS (CoinDCX & CoinSwitch Supported)
+# A TO Z TOP 250+ LIQUID COINS
 PAIRS = [
     "BTC/USDT", "ETH/USDT", "SOL/USDT", "BNB/USDT", "XRP/USDT", "ADA/USDT", "AVAX/USDT", 
     "DOGE/USDT", "DOT/USDT", "LINK/USDT", "MATIC/USDT", "TON/USDT", "SHIB/USDT", "LTC/USDT", 
@@ -111,7 +117,7 @@ def check_telegram_commands(state):
             LAST_UPDATE_ID = update["update_id"]
             text = update.get("message", {}).get("text", "").strip().lower()
             if text == "/status":
-                msg = f"📊 <b>CRYPTO BOT STATUS</b>\n\n"
+                msg = f"📊 <b>BOT STATUS</b>\n\n"
                 msg += f"🟢 <b>Active Trades:</b> {len(state['open_trades'])}\n"
                 msg += f"📈 <b>Total Signals:</b> {state['total_signals']}\n"
                 msg += f"⚠️ <b>Today's SL:</b> {state['daily_losses']}/{MAX_DAILY_LOSSES}\n"
@@ -224,19 +230,19 @@ def get_trend(df):
     return "NEUTRAL"
 
 def analyze(symbol):
-    df4h, src = fetch_ohlcv(symbol, "4h", limit=60)
-    if df4h is None: return None
-    df4h = add_indicators(df4h)
-    trend_4h = get_trend(df4h)
-    if trend_4h == "NEUTRAL": return None
-
-    df1h, _ = fetch_ohlcv(symbol, "1h", limit=70, preferred_ex=src)
+    df1h, src = fetch_ohlcv(symbol, TIMEFRAME_CONF_2, limit=60)
     if df1h is None: return None
     df1h = add_indicators(df1h)
     trend_1h = get_trend(df1h)
-    if trend_4h != trend_1h: return None
+    if trend_1h == "NEUTRAL": return None
 
-    df15, _ = fetch_ohlcv(symbol, "15m", limit=80, preferred_ex=src)
+    df30, _ = fetch_ohlcv(symbol, TIMEFRAME_CONF_1, limit=70, preferred_ex=src)
+    if df30 is None: return None
+    df30 = add_indicators(df30)
+    trend_30m = get_trend(df30)
+    if trend_1h != trend_30m: return None
+
+    df15, _ = fetch_ohlcv(symbol, TIMEFRAME_ENTRY, limit=80, preferred_ex=src)
     if df15 is None: return None
     df15 = add_indicators(df15)
     c15, p15 = df15.iloc[-1], df15.iloc[-2]
@@ -251,9 +257,9 @@ def analyze(symbol):
     bear_sweep = c15.high > swing_high and c15.close < swing_high
 
     direction = None
-    if trend_4h == "BULL" and (bull_sweep or bull_div) and squeeze and c15.macd > c15.macd_signal:
+    if trend_1h == "BULL" and (bull_sweep or bull_div) and squeeze and c15.macd > c15.macd_signal:
         direction = "LONG"
-    elif trend_4h == "BEAR" and (bear_sweep or bear_div) and squeeze and c15.macd < c15.macd_signal:
+    elif trend_1h == "BEAR" and (bear_sweep or bear_div) and squeeze and c15.macd < c15.macd_signal:
         direction = "SHORT"
 
     if not direction: return None
@@ -361,7 +367,7 @@ def publish_signal(state, signal):
         f"{emoji} <b>ULTIMATE PRO CRYPTO SIGNAL</b>\n\n"
         f"🪙 Pair: <b>{symbol}</b>\n"
         f"{action_line}\n"
-        f"⭐ Accuracy: <b>{signal['score']}/10</b> | 4H+1H Trend: <b>{signal['direction']}</b>\n"
+        f"⭐ Accuracy: <b>{signal['score']}/10</b> | 1H+30m+15m Trend: <b>{signal['direction']}</b>\n"
         f"⚙️ Leverage: <b>3x - 5x Isolated</b>\n"
         f"🎯 Entry: <b>${format_price(signal['entry'])}</b>\n\n"
         f"⚡ <b>TARGET 1: ${format_price(signal['t1'])}</b> (+{signal['t1_pct']}%)\n"
@@ -399,7 +405,7 @@ def main():
         save_state(state)
         return
     if "--loop" in sys.argv:
-        telegram("🚀 <b>ULTIMATE PRO CRYPTO BOT STARTED (A TO Z)</b>\nScanning 250+ Coins on 4H + 1H + 15m.")
+        telegram("🚀 <b>ULTIMATE PRO CRYPTO BOT STARTED (1H + 30m + 15m)</b>\nScanning 250+ Coins.")
         start_time = time.time()
         while time.time() - start_time < 840:
             try:

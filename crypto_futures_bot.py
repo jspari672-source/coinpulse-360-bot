@@ -25,7 +25,8 @@ CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "8614440597").strip()
 STATE_FILE = BASE_DIR / "crypto_state.json"
 IST = timezone(timedelta(hours=5, minutes=30))
 
-COOLDOWN_HOURS = 2  # Ek coin par 2 ghante baad dobara signal aa sakta hai
+COOLDOWN_HOURS = 1  # Ek coin par 1 ghante baad dobara signal aa sakta hai
+DAILY_SIGNAL_LIMIT = 15  # Roz maximum 15 confirmed signals
 
 # All CoinDCX & CoinSwitch Liquid Crypto Futures/Spot Pairs (210+ Coins)
 CRYPTO_PAIRS = {
@@ -333,10 +334,10 @@ def fetch_kucoin_klines(symbol, limit=150):
         base = symbol.replace("1000SATS", "SATS").replace("USDT", "")
         kc_sym = f"{base}-USDT"
         end_at = int(time.time())
-        start_at = end_at - (limit * 15 * 60)
+        start_at = end_at - (limit * 5 * 60)
         r = requests.get(
             "https://api.kucoin.com/api/v1/market/candles",
-            params={"type": "15min", "symbol": kc_sym, "startAt": start_at, "endAt": end_at},
+            params={"type": "5min", "symbol": kc_sym, "startAt": start_at, "endAt": end_at},
             timeout=6
         )
         if r.status_code != 200:
@@ -360,7 +361,7 @@ def fetch_okx_klines(symbol, limit=150):
         okx_sym = f"{base}-USDT"
         r = requests.get(
             "https://www.okx.com/api/v5/market/candles",
-            params={"instId": okx_sym, "bar": "15m", "limit": str(limit)},
+            params={"instId": okx_sym, "bar": "5m", "limit": str(limit)},
             timeout=6
         )
         if r.status_code != 200:
@@ -379,7 +380,7 @@ def fetch_okx_klines(symbol, limit=150):
         return None, None
 
 
-def fetch_binance_klines(symbol, interval="15m", limit=150):
+def fetch_binance_klines(symbol, interval="5m", limit=150):
     endpoints = [
         "https://fapi.binance.com/fapi/v1/klines",
         "https://api.binance.com/api/v3/klines"
@@ -409,7 +410,7 @@ def fetch_binance_klines(symbol, interval="15m", limit=150):
     return None, None
 
 
-def fetch_yahoo_klines(yf_symbol, interval="15m", period="5d"):
+def fetch_yahoo_klines(yf_symbol, interval="5m", period="2d"):
     try:
         df = yf.download(
             yf_symbol,
@@ -437,21 +438,21 @@ def fetch_yahoo_klines(yf_symbol, interval="15m", period="5d"):
         return None, None
 
 
-def get_market_data(pair_name, yf_symbol, interval="15m"):
-    # 1. Binance sabse pehle
-    df, src = fetch_binance_klines(pair_name, interval=interval, limit=150)
-    if df is not None:
-        return df, src
-    # 2. KuCoin
+def get_market_data(pair_name, yf_symbol, interval="5m"):
+    # 1. KuCoin
     df, src = fetch_kucoin_klines(pair_name, limit=150)
     if df is not None:
         return df, src
-    # 3. OKX
+    # 2. OKX
     df, src = fetch_okx_klines(pair_name, limit=150)
     if df is not None:
         return df, src
+    # 3. Binance
+    df, src = fetch_binance_klines(pair_name, interval=interval, limit=150)
+    if df is not None:
+        return df, src
     # 4. Yahoo
-    return fetch_yahoo_klines(yf_symbol, interval=interval, period="5d")
+    return fetch_yahoo_klines(yf_symbol, interval=interval, period="2d")
 
 
 # ========================================================
@@ -546,20 +547,22 @@ def add_indicators(df):
 # ========================================================
 
 def detect_liquidity_sweep(df):
-    """Stop-Loss Hunting / Fake-Out Reversal on last 1-2 candles"""
+    """Stop-Loss Hunting / Fake-Out Reversal on last 1-4 candles"""
     c1 = df.iloc[-1]
-    c2 = df.iloc[-2]
-    sup = c1["liq_low"]
-    res = c1["liq_high"]
+    bull_sweep = False
+    bear_sweep = False
 
-    bull_sweep = (
-        ((c1["low"] < sup and c1["close"] > sup) or (c2["low"] < sup and c2["close"] > sup))
-        and c1["close"] > c1["open"]
-    )
-    bear_sweep = (
-        ((c1["high"] > res and c1["close"] < res) or (c2["high"] > res and c2["close"] < res))
-        and c1["close"] < c1["open"]
-    )
+    for idx in (-1, -2, -3, -4):
+        row = df.iloc[idx]
+        sup = row["liq_low"]
+        res = row["liq_high"]
+        if row["low"] < sup and row["close"] > sup:
+            bull_sweep = True
+        if row["high"] > res and row["close"] < res:
+            bear_sweep = True
+
+    bull_sweep = bull_sweep and (c1["close"] > c1["open"])
+    bear_sweep = bear_sweep and (c1["close"] < c1["open"])
     return bool(bull_sweep), bool(bear_sweep)
 
 
@@ -579,7 +582,7 @@ def format_price(price):
 # ========================================================
 
 def analyze_pair(pair_name, yf_symbol):
-    df_15m, src = get_market_data(pair_name, yf_symbol, interval="15m")
+    df_15m, src = get_market_data(pair_name, yf_symbol, interval="5m")
     if df_15m is None:
         return None
 
@@ -608,15 +611,15 @@ def analyze_pair(pair_name, yf_symbol):
     macd_short = c15["macd"] < c15["macd_sig"]
 
     # 5. ADX & RSI Filter
-    adx_ok = c15["adx"] >= 14.5
-    rsi_long = 42 <= c15["rsi"] <= 70
-    rsi_short = 30 <= c15["rsi"] <= 58
+    adx_ok = c15["adx"] >= 14.0
+    rsi_long = 40 <= c15["rsi"] <= 72
+    rsi_short = 28 <= c15["rsi"] <= 60
 
     if not adx_ok:
         return None
 
-    long_confirmed = bull_sweep and ema50_long and st_long and macd_long and rsi_long
-    short_confirmed = bear_sweep and ema50_short and st_short and macd_short and rsi_short
+    long_confirmed = bull_sweep and (ema50_long or st_long) and macd_long and rsi_long
+    short_confirmed = bear_sweep and (ema50_short or st_short) and macd_short and rsi_short
 
     if not long_confirmed and not short_confirmed:
         return None
@@ -649,7 +652,7 @@ def analyze_pair(pair_name, yf_symbol):
 
     # 7. Accuracy Score Engine (Base 7.5 + Confirmations)
     score = 7.5
-    score += 0.5  # Supertrend + EMA 50 aligned
+    score += 0.5  # Supertrend / EMA 50 aligned
     score += 0.5  # MACD momentum confirmed
     if c15["adx"] >= 18.0:
         score += 0.5
@@ -696,6 +699,10 @@ def _scan_worker(item):
 
 
 def run_crypto_scan(state):
+    if state["daily_count"] >= DAILY_SIGNAL_LIMIT:
+        logging.info("Daily signal limit (%d) poora ho chuka hai.", DAILY_SIGNAL_LIMIT)
+        return
+
     time_str = now_ist().strftime("%I:%M %p IST")
     todo = [
         (pair_name, yf_symbol)
@@ -713,7 +720,10 @@ def run_crypto_scan(state):
 
     candidates.sort(key=lambda x: (-x["score"], -x["vol_ratio"]))
 
-    for sig in candidates[:3]:
+    remaining = DAILY_SIGNAL_LIMIT - state["daily_count"]
+    batch_limit = min(3, remaining)
+
+    for sig in candidates[:batch_limit]:
         state["daily_count"] += 1
         state["cooldowns"][sig["pair"]] = time.time()
 

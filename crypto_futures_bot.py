@@ -12,9 +12,10 @@ import yfinance as yf
 import requests
 
 # ========================================================
-# COINPULSE 360 PRO SMC BOT
-# Strategy: SMC Liquidity Sweep + EMA 50 + Supertrend + MACD + ADX & RSI
-# Risk Management: Fixed-Point Strict SL & 3-Tier Profit Booking (T1, T2, T3)
+# COINPULSE 360 PRO SWING SMC BOT (1-2 DAYS HOLD EDITION)
+# Timeframes: 4-Hour Macro Trend + 1-Hour Precision Entry
+# Strategy: 4H Trend Alignment + 1H Liquidity Sweep/Pullback + EMA 50 + Supertrend + MACD + ADX
+# Risk Management: Smart Structural SL (Tight) & 3-Tier Swing Targets (T1, T2, T3)
 # ========================================================
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -22,11 +23,11 @@ BASE_DIR = Path(__file__).resolve().parent
 TOKEN = os.getenv("TELEGRAM_TOKEN", "9221211203:AAFTZf2XXYeUOKQm8rKda-oghMwxUtTgtcA").strip()
 CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "8614440597").strip()
 
-STATE_FILE = BASE_DIR / "crypto_state.json"
+STATE_FILE = BASE_DIR / "crypto_swing_state.json"
 IST = timezone(timedelta(hours=5, minutes=30))
 
-COOLDOWN_HOURS = 1  # Ek coin par 1 ghante baad dobara signal aa sakta hai
-DAILY_SIGNAL_LIMIT = 15  # Roz maximum 15 confirmed signals
+COOLDOWN_HOURS = 6       # Ek coin par 6 ghante baad hi dobara swing signal aayega
+DAILY_SIGNAL_LIMIT = 10  # Roz 5 se 10 top confirmed swing signals
 
 # All CoinDCX & CoinSwitch Liquid Crypto Futures/Spot Pairs (210+ Coins)
 CRYPTO_PAIRS = {
@@ -276,8 +277,7 @@ def load_state():
     default_state = {
         "date": today_str,
         "daily_count": 0,
-        "cooldowns": {},
-        "last_update_id": None
+        "cooldowns": {}
     }
     if not STATE_FILE.exists():
         return default_state
@@ -287,7 +287,6 @@ def load_state():
             data["date"] = today_str
             data["daily_count"] = 0
         data.setdefault("cooldowns", {})
-        data.setdefault("last_update_id", None)
         return data
     except Exception:
         return default_state
@@ -326,61 +325,63 @@ def send_telegram(message):
 
 
 # ========================================================
-# MULTI-EXCHANGE DATA ENGINE: KUCOIN + OKX + BINANCE + YAHOO
+# MULTI-EXCHANGE 1-HOUR DATA ENGINE + 4-HOUR RESAMPLER
 # ========================================================
 
-def fetch_kucoin_klines(symbol, limit=150):
+def fetch_kucoin_1h(symbol, limit=260):
     try:
         base = symbol.replace("1000SATS", "SATS").replace("USDT", "")
         kc_sym = f"{base}-USDT"
         end_at = int(time.time())
-        start_at = end_at - (limit * 5 * 60)
+        start_at = end_at - (limit * 3600)
         r = requests.get(
             "https://api.kucoin.com/api/v1/market/candles",
-            params={"type": "5min", "symbol": kc_sym, "startAt": start_at, "endAt": end_at},
+            params={"type": "1hour", "symbol": kc_sym, "startAt": start_at, "endAt": end_at},
             timeout=6
         )
         if r.status_code != 200:
             return None, None
         raw = r.json().get("data", [])
-        if not raw or len(raw) < 60:
+        if not raw or len(raw) < 160:
             return None, None
         raw = list(reversed(raw))
         df = pd.DataFrame(raw, columns=["time", "open", "close", "high", "low", "volume", "turnover"])
+        df["time"] = pd.to_datetime(df["time"].astype(float), unit="s", utc=True)
         for col in ["open", "high", "low", "close", "volume"]:
             df[col] = df[col].astype(float)
-        df = df[["open", "high", "low", "close", "volume"]].iloc[:-1]
-        return df.reset_index(drop=True), "KuCoin Live"
+        df = df.set_index("time")[["open", "high", "low", "close", "volume"]].iloc[:-1]
+        return df, "KuCoin Live"
     except Exception:
         return None, None
 
 
-def fetch_okx_klines(symbol, limit=150):
+def fetch_okx_1h(symbol, limit=260):
     try:
         base = symbol.replace("1000SATS", "SATS").replace("USDT", "")
         okx_sym = f"{base}-USDT"
         r = requests.get(
             "https://www.okx.com/api/v5/market/candles",
-            params={"instId": okx_sym, "bar": "5m", "limit": str(limit)},
+            params={"instId": okx_sym, "bar": "1H", "limit": str(limit)},
             timeout=6
         )
         if r.status_code != 200:
             return None, None
         raw = r.json().get("data", [])
-        if not raw or len(raw) < 60:
+        if not raw or len(raw) < 160:
             return None, None
         raw = list(reversed(raw))
         df = pd.DataFrame(raw, columns=["ts", "open", "high", "low", "close", "vol", "volCcy", "volCcyQuote", "confirm"])
+        df["time"] = pd.to_datetime(df["ts"].astype(float), unit="ms", utc=True)
         df = df.rename(columns={"vol": "volume"})
         for col in ["open", "high", "low", "close", "volume"]:
             df[col] = df[col].astype(float)
-        df = df[["open", "high", "low", "close", "volume"]].iloc[:-1]
-        return df.reset_index(drop=True), "OKX Live"
+        df = df.set_index("time")[["open", "high", "low", "close", "volume"]].iloc[:-1]
+        return df, "OKX Live"
     except Exception:
         return None, None
 
 
-def fetch_binance_klines(symbol, interval="5m", limit=150):
+def fetch_binance_1h(symbol, limit=260):
     endpoints = [
         "https://fapi.binance.com/fapi/v1/klines",
         "https://api.binance.com/api/v3/klines"
@@ -389,32 +390,33 @@ def fetch_binance_klines(symbol, interval="5m", limit=150):
         try:
             r = requests.get(
                 url,
-                params={"symbol": symbol, "interval": interval, "limit": limit},
+                params={"symbol": symbol, "interval": "1h", "limit": limit},
                 timeout=5
             )
             if r.status_code != 200:
                 continue
             raw = r.json()
-            if not raw or len(raw) < 60:
+            if not raw or len(raw) < 160:
                 continue
             df = pd.DataFrame(raw, columns=[
                 "open_time", "open", "high", "low", "close", "volume",
                 "close_time", "qav", "trades", "tbbav", "tbqav", "ignore"
             ])
+            df["time"] = pd.to_datetime(df["open_time"].astype(float), unit="ms", utc=True)
             for col in ["open", "high", "low", "close", "volume"]:
                 df[col] = df[col].astype(float)
-            df = df[["open", "high", "low", "close", "volume"]].iloc[:-1]
-            return df.reset_index(drop=True), "Binance Live"
+            df = df.set_index("time")[["open", "high", "low", "close", "volume"]].iloc[:-1]
+            return df, "Binance Live"
         except Exception:
             continue
     return None, None
 
 
-def fetch_yahoo_klines(yf_symbol, interval="5m", period="2d"):
+def fetch_yahoo_1h(yf_symbol, period="30d"):
     try:
         df = yf.download(
             yf_symbol,
-            interval=interval,
+            interval="1h",
             period=period,
             progress=False,
             auto_adjust=True,
@@ -431,32 +433,42 @@ def fetch_yahoo_klines(yf_symbol, interval="5m", period="2d"):
         df = df[req].dropna()
         if len(df) > 2:
             df = df.iloc[:-1]
-        if len(df) < 60:
+        if len(df) < 160:
             return None, None
-        return df.reset_index(drop=True), "Yahoo Finance"
+        return df, "Yahoo Finance"
     except Exception:
         return None, None
 
 
-def get_market_data(pair_name, yf_symbol, interval="5m"):
-    # 1. KuCoin
-    df, src = fetch_kucoin_klines(pair_name, limit=150)
-    if df is not None:
-        return df, src
-    # 2. OKX
-    df, src = fetch_okx_klines(pair_name, limit=150)
-    if df is not None:
-        return df, src
-    # 3. Binance
-    df, src = fetch_binance_klines(pair_name, interval=interval, limit=150)
-    if df is not None:
-        return df, src
-    # 4. Yahoo
-    return fetch_yahoo_klines(yf_symbol, interval=interval, period="2d")
+def get_mtf_data(pair_name, yf_symbol):
+    """Fetches 1H data and builds accurate 4H candles for Dual-Timeframe Confirmation"""
+    df_1h, src = fetch_kucoin_1h(pair_name)
+    if df_1h is None:
+        df_1h, src = fetch_okx_1h(pair_name)
+    if df_1h is None:
+        df_1h, src = fetch_binance_1h(pair_name)
+    if df_1h is None:
+        df_1h, src = fetch_yahoo_1h(yf_symbol)
+    if df_1h is None or len(df_1h) < 160:
+        return None, None, None
+
+    # Build 4-Hour candles from 1-Hour data
+    df_4h = df_1h.resample("4h").agg({
+        "open": "first",
+        "high": "max",
+        "low": "min",
+        "close": "last",
+        "volume": "sum"
+    }).dropna()
+
+    if len(df_4h) < 40:
+        return None, None, None
+
+    return df_1h.reset_index(drop=True), df_4h.reset_index(drop=True), src
 
 
 # ========================================================
-# INDICATORS: EMA 50 + SUPERTREND + MACD + ADX + RSI
+# INDICATORS: EMA 20/50 + SUPERTREND + MACD + ADX + RSI
 # ========================================================
 
 def compute_supertrend(df, period=10, multiplier=3.0):
@@ -492,19 +504,19 @@ def compute_supertrend(df, period=10, multiplier=3.0):
 def add_indicators(df):
     c = df["close"]
 
-    # EMA 50 Trend Filter
+    # EMA 20 & EMA 50 Trend Structure
+    df["ema20"] = c.ewm(span=20, adjust=False).mean()
     df["ema50"] = c.ewm(span=50, adjust=False).mean()
 
-    # Liquidity Pool Levels (10-candle High & Low)
-    df["liq_high"] = df["high"].rolling(10).max().shift(1)
-    df["liq_low"] = df["low"].rolling(10).min().shift(1)
+    # Swing Liquidity Zones (12-candle High & Low)
+    df["liq_high"] = df["high"].rolling(12).max().shift(1)
+    df["liq_low"] = df["low"].rolling(12).min().shift(1)
 
     # MACD Momentum (12, 26, 9)
     ema12 = c.ewm(span=12, adjust=False).mean()
     ema26 = c.ewm(span=26, adjust=False).mean()
     df["macd"] = ema12 - ema26
     df["macd_sig"] = df["macd"].ewm(span=9, adjust=False).mean()
-    df["macd_hist"] = df["macd"] - df["macd_sig"]
 
     # RSI 14
     delta = c.diff()
@@ -543,27 +555,33 @@ def add_indicators(df):
 
 
 # ========================================================
-# 1. SMC LIQUIDITY SWEEP DETECTOR
+# 1. 1H SMC LIQUIDITY SWEEP / EMA PULLBACK DETECTOR
 # ========================================================
 
-def detect_liquidity_sweep(df):
-    """Stop-Loss Hunting / Fake-Out Reversal on last 1-4 candles"""
+def detect_swing_trigger(df):
+    """Detects either a Liquidity Sweep Reversal or Clean EMA-20 Trend Pullback"""
     c1 = df.iloc[-1]
+    c2 = df.iloc[-2]
     bull_sweep = False
     bear_sweep = False
 
-    for idx in (-1, -2, -3, -4):
+    # Liquidity Sweep on last 1-3 candles
+    for idx in (-1, -2, -3):
         row = df.iloc[idx]
-        sup = row["liq_low"]
-        res = row["liq_high"]
-        if row["low"] < sup and row["close"] > sup:
+        if row["low"] < row["liq_low"] and row["close"] > row["liq_low"]:
             bull_sweep = True
-        if row["high"] > res and row["close"] < res:
+        if row["high"] > row["liq_high"] and row["close"] < row["liq_high"]:
             bear_sweep = True
 
-    bull_sweep = bull_sweep and (c1["close"] > c1["open"])
-    bear_sweep = bear_sweep and (c1["close"] < c1["open"])
-    return bool(bull_sweep), bool(bear_sweep)
+    # Smart EMA-20 Pullback Bounce (High-win-rate swing continuation)
+    bull_pullback = (c2["low"] <= c2["ema20"] * 1.003) and (c1["close"] > c1["ema20"]) and (c1["close"] > c2["high"])
+    bear_pullback = (c2["high"] >= c2["ema20"] * 0.997) and (c1["close"] < c1["ema20"]) and (c1["close"] < c2["low"])
+
+    bull_ok = (bull_sweep or bull_pullback) and (c1["close"] > c1["open"])
+    bear_ok = (bear_sweep or bear_pullback) and (c1["close"] < c1["open"])
+
+    setup_name = "Liquidity Sweep Reversal" if (bull_sweep or bear_sweep) else "4H Trend + 1H EMA Pullback"
+    return bool(bull_ok), bool(bear_ok), setup_name
 
 
 def format_price(price):
@@ -578,61 +596,81 @@ def format_price(price):
 
 
 # ========================================================
-# MAIN ENGINE: SMC SWEEP + EMA 50 + SUPERTREND + MACD + ADX/RSI
+# MAIN ENGINE: 4H MACRO TREND + 1H PRECISION SWING ENTRY
 # ========================================================
 
 def analyze_pair(pair_name, yf_symbol):
-    df_15m, src = get_market_data(pair_name, yf_symbol, interval="5m")
-    if df_15m is None:
+    df_1h, df_4h, src = get_mtf_data(pair_name, yf_symbol)
+    if df_1h is None or df_4h is None:
         return None
 
-    df_15m = add_indicators(df_15m)
-    c15 = df_15m.iloc[-1]
+    df_1h = add_indicators(df_1h)
+    df_4h = add_indicators(df_4h)
 
-    req = ["ema50", "liq_high", "liq_low", "macd", "macd_sig", "supertrend_dir", "rsi", "atr", "adx", "vol_ratio"]
-    if any(pd.isna(c15[k]) for k in req) or c15["atr"] <= 0:
+    c1 = df_1h.iloc[-1]
+    c4 = df_4h.iloc[-1]
+
+    req = ["ema20", "ema50", "liq_high", "liq_low", "macd", "macd_sig", "supertrend_dir", "rsi", "atr", "adx", "vol_ratio"]
+    if any(pd.isna(c1[k]) for k in req) or any(pd.isna(c4[k]) for k in ["ema50", "supertrend_dir", "adx"]):
+        return None
+    if c1["atr"] <= 0:
         return None
 
-    # 1. SMC Liquidity Sweep
-    bull_sweep, bear_sweep = detect_liquidity_sweep(df_15m)
-    if not bull_sweep and not bear_sweep:
+    # STEP 1: 4-HOUR MACRO TREND FILTER (Ensures 1-2 Day Direction Alignment)
+    macro_bull = (c4["close"] > c4["ema50"]) and (c4["supertrend_dir"] == 1) and (c4["adx"] >= 16.0)
+    macro_bear = (c4["close"] < c4["ema50"]) and (c4["supertrend_dir"] == -1) and (c4["adx"] >= 16.0)
+
+    if not macro_bull and not macro_bear:
         return None
 
-    # 2. EMA 50 Trend Filter
-    ema50_long = c15["close"] > c15["ema50"]
-    ema50_short = c15["close"] < c15["ema50"]
-
-    # 3. Supertrend Indicator
-    st_long = c15["supertrend_dir"] == 1
-    st_short = c15["supertrend_dir"] == -1
-
-    # 4. MACD Momentum Confirmation
-    macd_long = c15["macd"] > c15["macd_sig"]
-    macd_short = c15["macd"] < c15["macd_sig"]
-
-    # 5. ADX & RSI Filter
-    adx_ok = c15["adx"] >= 14.0
-    rsi_long = 40 <= c15["rsi"] <= 72
-    rsi_short = 28 <= c15["rsi"] <= 60
-
-    if not adx_ok:
+    # STEP 2: 1-HOUR ENTRY TRIGGER (Liquidity Sweep or Clean Pullback)
+    bull_trig, bear_trig, setup_name = detect_swing_trigger(df_1h)
+    if not bull_trig and not bear_trig:
         return None
 
-    long_confirmed = bull_sweep and (ema50_long or st_long) and macd_long and rsi_long
-    short_confirmed = bear_sweep and (ema50_short or st_short) and macd_short and rsi_short
+    # STEP 3: 1-HOUR MOMENTUM & TREND CONFIRMATION
+    long_confirmed = (
+        macro_bull and bull_trig
+        and (c1["close"] > c1["ema50"])
+        and (c1["supertrend_dir"] == 1)
+        and (c1["macd"] > c1["macd_sig"])
+        and (42 <= c1["rsi"] <= 68)
+        and (c1["adx"] >= 16.0)
+    )
+
+    short_confirmed = (
+        macro_bear and bear_trig
+        and (c1["close"] < c1["ema50"])
+        and (c1["supertrend_dir"] == -1)
+        and (c1["macd"] < c1["macd_sig"])
+        and (32 <= c1["rsi"] <= 58)
+        and (c1["adx"] >= 16.0)
+    )
 
     if not long_confirmed and not short_confirmed:
         return None
 
     is_long = long_confirmed
-    entry = float(c15["close"])
-    atr = float(c15["atr"])
+    entry = float(c1["close"])
+    atr = float(c1["atr"])
 
-    # 6. Fixed-Point Strict SL & 3-Tier Profit Booking (T1, T2, T3)
-    risk_pts = round(1.0 * atr, 8)
-    t1_pts = round(1.35 * risk_pts, 8)
-    t2_pts = round(2.35 * risk_pts, 8)
-    t3_pts = round(3.50 * risk_pts, 8)
+    # STEP 4: SMART STRUCTURAL SL (Tight Risk, Safe Below/Above Swing Wick)
+    recent_low = float(df_1h["low"].iloc[-4:].min())
+    recent_high = float(df_1h["high"].iloc[-4:].max())
+
+    if is_long:
+        struct_risk = (entry - recent_low) + (0.20 * atr)
+        risk_pts = min(max(struct_risk, 0.75 * atr), 1.35 * atr)
+    else:
+        struct_risk = (recent_high - entry) + (0.20 * atr)
+        risk_pts = min(max(struct_risk, 0.75 * atr), 1.35 * atr)
+
+    risk_pts = round(risk_pts, 8)
+
+    # STEP 5: 1-2 DAY SWING TARGETS (Big Reward vs Tight SL)
+    t1_pts = round(1.80 * risk_pts, 8)   # ~1.8R (Intraday / Same-Day Book)
+    t2_pts = round(3.20 * risk_pts, 8)   # ~3.2R (24-Hour Swing Target)
+    t3_pts = round(5.00 * risk_pts, 8)   # ~5.0R (1-2 Day Full Trend Target)
 
     if is_long:
         sl = entry - risk_pts
@@ -650,19 +688,23 @@ def analyze_pair(pair_name, yf_symbol):
     t3_pct = (t3_pts / entry) * 100
     sl_pct = (risk_pts / entry) * 100
 
-    # 7. Accuracy Score Engine (Base 7.5 + Confirmations)
-    score = 7.5
-    score += 0.5  # Supertrend / EMA 50 aligned
-    score += 0.5  # MACD momentum confirmed
-    if c15["adx"] >= 18.0:
+    # Keep SL practical & tight (between 0.5% and 3.8% spot move)
+    if sl_pct < 0.5 or sl_pct > 3.8:
+        return None
+
+    # STEP 6: PRO ACCURACY SCORE (8.5 to 10.0)
+    score = 8.0
+    if c4["adx"] >= 22.0:
         score += 0.5
-    if (is_long and 48 <= c15["rsi"] <= 64) or (not is_long and 36 <= c15["rsi"] <= 52):
+    if c1["adx"] >= 20.0:
         score += 0.5
-    if c15["vol_ratio"] >= 1.2:
+    if (is_long and 48 <= c1["rsi"] <= 62) or (not is_long and 38 <= c1["rsi"] <= 52):
+        score += 0.5
+    if c1["vol_ratio"] >= 1.15:
         score += 0.5
     score = round(min(score, 10.0), 1)
 
-    if score < 8.0:
+    if score < 8.5:
         return None
 
     return {
@@ -670,8 +712,9 @@ def analyze_pair(pair_name, yf_symbol):
         "is_long": is_long,
         "direction": "BUY / LONG" if is_long else "SELL / SHORT",
         "score": score,
-        "adx": round(float(c15["adx"]), 1),
-        "rsi": round(float(c15["rsi"]), 1),
+        "adx_4h": round(float(c4["adx"]), 1),
+        "adx_1h": round(float(c1["adx"]), 1),
+        "rsi": round(float(c1["rsi"]), 1),
         "entry": format_price(entry),
         "t1": format_price(t1),
         "t2": format_price(t2),
@@ -685,7 +728,8 @@ def analyze_pair(pair_name, yf_symbol):
         "t2_pct": round(t2_pct, 2),
         "t3_pct": round(t3_pct, 2),
         "sl_pct": round(sl_pct, 2),
-        "vol_ratio": round(float(c15["vol_ratio"]), 2),
+        "vol_ratio": round(float(c1["vol_ratio"]), 2),
+        "setup": setup_name,
         "source": src
     }
 
@@ -713,7 +757,7 @@ def run_crypto_scan(state):
     with ThreadPoolExecutor(max_workers=12) as pool:
         candidates = [sig for sig in pool.map(_scan_worker, todo) if sig]
 
-    logging.info("Scanned %d coins | Found %d confirmed signals", len(todo), len(candidates))
+    logging.info("Scanned %d coins | Found %d confirmed 4H+1H swing signals", len(todo), len(candidates))
 
     if not candidates:
         return
@@ -729,20 +773,21 @@ def run_crypto_scan(state):
 
         emoji = "🟢" if sig["is_long"] else "🔴"
         msg = (
-            f"{emoji} <b>COINPULSE 360 PRO SMC ({sig['score']}/10)</b>\n\n"
+            f"{emoji} <b>COINPULSE 360 PRO SWING ({sig['score']}/10)</b>\n\n"
             f"🪙 Pair: <b>{sig['pair']}</b> (CoinDCX / CoinSwitch)\n"
             f"📊 Action: <b>{sig['direction']}</b>\n"
-            f"📈 ADX: <b>{sig['adx']}</b> | RSI: <b>{sig['rsi']}</b>\n"
-            f"⚙️ Leverage: <b>3x - 5x Isolated</b>\n"
+            f"⏳ Hold Window: <b>1 – 2 Days (4H + 1H Confirmed)</b>\n"
+            f"📈 4H ADX: <b>{sig['adx_4h']}</b> | 1H ADX: <b>{sig['adx_1h']}</b> | RSI: <b>{sig['rsi']}</b>\n"
+            f"⚙️ Leverage: <b>2x – 3x Isolated (Safe Swing)</b>\n"
             f"💰 Entry: <b>${sig['entry']}</b>\n\n"
-            f"⚡ T1: <b>${sig['t1']}</b> (+${sig['t1_pts']} | +{sig['t1_pct']}%)\n"
-            f"⚡ T2: <b>${sig['t2']}</b> (+${sig['t2_pts']} | +{sig['t2_pct']}%)\n"
-            f"⚡ T3: <b>${sig['t3']}</b> (+${sig['t3_pts']} | +{sig['t3_pct']}%)\n"
-            f"🛡️ Strict SL: <b>${sig['sl']}</b> (-${sig['sl_pts']} | -{sig['sl_pct']}%)\n\n"
-            f"📐 Setup: <b>Liquidity Sweep</b>\n"
-            f"✅ Confirm: <b>MACD + Supertrend + EMA 50</b>\n"
+            f"⚡ T1 (Same Day): <b>${sig['t1']}</b> (+${sig['t1_pts']} | +{sig['t1_pct']}%)\n"
+            f"⚡ T2 (24H Swing): <b>${sig['t2']}</b> (+${sig['t2_pts']} | +{sig['t2_pct']}%)\n"
+            f"⚡ T3 (1-2 Day Max): <b>${sig['t3']}</b> (+${sig['t3_pts']} | +{sig['t3_pct']}%)\n"
+            f"🛡️ Smart SL: <b>${sig['sl']}</b> (-${sig['sl_pts']} | -{sig['sl_pct']}%)\n\n"
+            f"📐 Setup: <b>{sig['setup']}</b>\n"
+            f"✅ Confirm: <b>4H Trend + 1H EMA50 + Supertrend + MACD</b>\n"
             f"📡 Data: {sig['source']} | ⏰ {time_str}\n"
-            f"💡 <i>T1 hit par 50% book + SL Entry par trail karein!</i>"
+            f"💡 <i>T1 hit hote hi 40% profit book karein aur SL ko Entry par shift kar dein!</i>"
         )
         send_telegram(msg)
 

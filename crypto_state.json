@@ -1,6 +1,6 @@
 {
   "date": "2026-12-14",
-  "daily_count": 1,
+  "daily_count": 2,
   "cooldowns": {
     "STRKUSDT": 1796879712.7897184,
     "ARBUSDT": 1796816548.1680567,
@@ -57,7 +57,8 @@
     "ADAUSDT": 1796876301.0956357,
     "WIFUSDT": 1797085981.2882788,
     "KAVAUSDT": 1796841895.3654928,
-    "INJUSDT": 1797203230.4027243
+    "INJUSDT": 1797203230.4027243,
+    "XMRUSDT": 1797244821.5561268
   },
   "last_update_id": null,
   "sl_hits": 0,

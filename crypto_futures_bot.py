@@ -663,11 +663,11 @@ def analyze_pair(pair_name, yf_symbol):
     recent_high = float(df_1h["high"].iloc[-4:].max())
 
     if is_long:
-        struct_risk = (entry - recent_low) + (0.20 * atr)
-        risk_pts = min(max(struct_risk, 0.75 * atr), 1.35 * atr)
+        struct_risk = (entry - recent_low) + (0.35 * atr)
+        risk_pts = min(max(struct_risk, 1.30 * atr), 2.20 * atr)
     else:
-        struct_risk = (recent_high - entry) + (0.20 * atr)
-        risk_pts = min(max(struct_risk, 0.75 * atr), 1.35 * atr)
+        struct_risk = (recent_high - entry) + (0.35 * atr)
+        risk_pts = min(max(struct_risk, 1.30 * atr), 2.30 * atr)
 
     risk_pts = round(risk_pts, 8)
 
@@ -692,7 +692,7 @@ def analyze_pair(pair_name, yf_symbol):
     t3_pct = (t3_pts / entry) * 100
     sl_pct = (risk_pts / entry) * 100
 
-    if sl_pct < 0.5 or sl_pct > 3.8:
+    if sl_pct < 1.0 or sl_pct > 4.5:
         return None
 
     # STEP 7: PRO ACCURACY SCORE (8.5 to 10.0)

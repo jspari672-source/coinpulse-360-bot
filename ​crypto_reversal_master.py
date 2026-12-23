@@ -14,7 +14,7 @@ import requests
 # Live Position Tracker: BUY -> T1/T3 Hit -> REVERSAL SELL
 # ============================================================
 
-TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "9129289068:AAGZaRSJkVKZaijXTyOZOok0OCVdZCNjzxk").strip()
+TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "9221211203:AAFTZf2XXYeUOKQm8rKda-oghMwxUtTgtcA").strip()
 TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "8614440597").strip()
 
 STATE_FILE = "crypto_reversal_state.json"

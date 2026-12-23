@@ -7,7 +7,7 @@ import ccxt
 import numpy as np
 import pandas as pd
 import requests
-
+ 
 # ============================================================
 # [BOT 5: MTF + REVERSAL MASTER PRO]
 # Top 15 Coins | 95%+ Confluence | Max 4 Trades/Day

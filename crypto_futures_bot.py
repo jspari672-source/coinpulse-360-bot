@@ -587,7 +587,7 @@ def analyze_pair(pair_name, yf_symbol, allow_long, allow_short):
     t3_pct = (t3_pts / entry) * 100
     sl_pct = (risk_pts / entry) * 100
 
-    if sl_pct < 1.0 or sl_pct > 4.5:
+    if sl_pct < 2.0 or sl_pct > 4.5:
         return None
 
     # STEP 6: PRO ACCURACY SCORE

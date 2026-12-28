@@ -600,7 +600,7 @@ def analyze_pair(pair_name, yf_symbol, allow_long, allow_short):
         score += 0.5
     score = round(min(score, 10.0), 1)
 
-    if score < 9.0:
+    if score < 8.0:
         return None
 
     return {

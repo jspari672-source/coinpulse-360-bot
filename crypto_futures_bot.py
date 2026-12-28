@@ -373,13 +373,12 @@ def add_indicators(df):
 
 def get_btc_regime():
     """
-    Returns (allow_long, allow_short, btc_status_text)
-    - BUY/LONG allowed when BTC 4H is bullish (above EMA50) and 1H is not strongly dumping
-    - SELL/SHORT allowed when BTC 4H is bearish (below EMA50) and 1H is not strongly pumping
+    Long (BUY) aur Short (SELL) dono signals allow karta hai.
+    BTC status sirf alert info ke liye return hota hai.
     """
     df_1h, df_4h, _, _ = get_mtf_data("BTCUSDT", "BTC-USD")
     if df_1h is None or df_4h is None:
-        return True, True, "BTC Filter: Unavailable (Allowed)"
+        return True, True, "BTC Filter: Unavailable (Long + Short Allowed)"
 
     df_1h = add_indicators(df_1h)
     df_4h = add_indicators(df_4h)
@@ -390,15 +389,15 @@ def get_btc_regime():
     btc_4h_bull = c4["close"] > c4["ema50"]
     btc_1h_bull = c1["close"] > c1["ema50"]
 
-    allow_long = btc_4h_bull and (btc_1h_bull or c1["rsi"] >= 42)
-    allow_short = (not btc_4h_bull) and ((not btc_1h_bull) or c1["rsi"] <= 58)
+    allow_long = True
+    allow_short = True
 
     if btc_4h_bull and btc_1h_bull:
-        status = "BTC 4H+1H Bullish (Long Only)"
-    elif not btc_4h_bull and not btc_1h_bull:
-        status = "BTC 4H+1H Bearish (Short Only)"
+        status = "BTC 4H+1H Bullish (Long + Short Allowed)"
+    elif (not btc_4h_bull) and (not btc_1h_bull):
+        status = "BTC 4H+1H Bearish (Long + Short Allowed)"
     else:
-        status = f"BTC Mixed (4H {'Bull' if btc_4h_bull else 'Bear'} / 1H {'Bull' if btc_1h_bull else 'Bear'})"
+        status = f"BTC Mixed (4H {'Bull' if btc_4h_bull else 'Bear'} / 1H {'Bull' if btc_1h_bull else 'Bear'}) | Long + Short Allowed"
 
     logging.info("Market Filter -> %s | allow_long=%s | allow_short=%s", status, allow_long, allow_short)
     return allow_long, allow_short, status
@@ -496,20 +495,18 @@ def analyze_pair(pair_name, yf_symbol, allow_long, allow_short):
     if c1["atr"] <= 0:
         return None
 
-    # STEP 1: STRICT 4H MACRO TREND + EMA 200 + ADX >= 25 FILTER
+    # STEP 1: DUAL-SIDE 4H MACRO TREND (Long & Short both eligible)
     macro_bull = (
         allow_long
         and (c4["close"] > c4["ema50"])
-        and (c4["close"] > c4["ema200"])
         and (c4["supertrend_dir"] == 1)
-        and (c4["adx"] >= 25.0)
+        and (c4["adx"] >= 20.0)
     )
     macro_bear = (
         allow_short
         and (c4["close"] < c4["ema50"])
-        and (c4["close"] < c4["ema200"])
         and (c4["supertrend_dir"] == -1)
-        and (c4["adx"] >= 25.0)
+        and (c4["adx"] >= 20.0)
     )
 
     if not macro_bull and not macro_bear:
@@ -526,16 +523,16 @@ def analyze_pair(pair_name, yf_symbol, allow_long, allow_short):
         and (c1["close"] > c1["ema50"])
         and (c1["supertrend_dir"] == 1)
         and (c1["macd"] > c1["macd_sig"])
-        and (42 <= c1["rsi"] <= 68)
-        and (c1["adx"] >= 18.0)
+        and (38 <= c1["rsi"] <= 72)
+        and (c1["adx"] >= 16.0)
     )
     short_confirmed = (
         macro_bear and bear_trig
         and (c1["close"] < c1["ema50"])
         and (c1["supertrend_dir"] == -1)
         and (c1["macd"] < c1["macd_sig"])
-        and (32 <= c1["rsi"] <= 58)
-        and (c1["adx"] >= 18.0)
+        and (28 <= c1["rsi"] <= 62)
+        and (c1["adx"] >= 16.0)
     )
 
     if not long_confirmed and not short_confirmed:
@@ -661,7 +658,19 @@ def run_crypto_scan(state):
     if not candidates:
         return
 
-    candidates.sort(key=lambda x: (-x["score"], -x["vol_ratio"]))
+    longs = sorted([x for x in candidates if x["is_long"]], key=lambda x: (-x["score"], -x["vol_ratio"]))
+    shorts = sorted([x for x in candidates if not x["is_long"]], key=lambda x: (-x["score"], -x["vol_ratio"]))
+
+    balanced = []
+    i = 0
+    while len(balanced) < len(candidates) and (i < len(longs) or i < len(shorts)):
+        if i < len(longs):
+            balanced.append(longs[i])
+        if i < len(shorts):
+            balanced.append(shorts[i])
+        i += 1
+    candidates = balanced
+
     remaining = DAILY_SIGNAL_LIMIT - state["daily_count"]
     batch_limit = min(3, remaining)
 

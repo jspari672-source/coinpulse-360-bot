@@ -33,7 +33,7 @@ STATE_FILE = BASE_DIR / "crypto_swing_state.json"
 IST = timezone(timedelta(hours=5, minutes=30))
 
 COOLDOWN_HOURS = 6       # Ek coin par 6 ghante baad hi dobara swing signal aayega
-DAILY_SIGNAL_LIMIT = 10  # Roz top confirmed swing signals
+DAILY_SIGNAL_LIMIT = 15  # Roz top confirmed swing signals
 MAX_SLIPPAGE_PCT = 0.65  # Live price candle close se 0.65% se zyada bhaage toh skip
 
 # All CoinDCX & CoinSwitch Liquid Crypto Futures/Spot Pairs

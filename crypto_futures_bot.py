@@ -26,7 +26,7 @@ TOKEN = os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN", "92212112
 CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "8614440597").strip()
 
 # CoinDCX API Credentials (Automatically loaded from GitHub Secrets)
-COINDCX_API_KEY = os.getenv("COINDCX_API_KEY", "").strip()
+COINDCX_API_KEY = os.getenv("COINDCX_API_KEY", "5ace2aab9420ec4de3e26c9976df7681fb5f372af93c987c").strip()
 COINDCX_API_SECRET = os.getenv("COINDCX_API_SECRET", "").strip()
 
 STATE_FILE = BASE_DIR / "crypto_swing_state.json"

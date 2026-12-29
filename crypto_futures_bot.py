@@ -1,6 +1,7 @@
 import os
 import json
 import time
+import html
 import logging
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -17,8 +18,8 @@ import requests
 
 BASE_DIR = Path(__file__).resolve().parent
 
-TOKEN = os.getenv("TELEGRAM_TOKEN", "9221211203:AAFTZf2XXYeUOKQm8rKda-oghMwxUtTgtcA").strip()
-CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "8614440597").strip()
+TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "9221211203:AAFTZf2XXYeUOKQm8rKda-oghMwxUtTgtcA").strip()
+CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or "8614440597").strip()
 
 STATE_FILE = BASE_DIR / "crypto_state.json"
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -29,7 +30,7 @@ MAX_DAILY_SIGNALS = 4
 MIN_SCORE = 9.0
 
 # Delisted / broken Yahoo Finance feeds removed to keep GitHub Actions logs clean:
-# FTM-USD, BLAST-USD, SAGA-USD, OMNI-USD, ACE-USD, HIFI-USD, LEVER-USD, LUNA-USD
+# FTM-USD, BLAST-USD, SAGA-USD, OMNI-USD, ACE-USD, HIFI-USD, LEVER-USD, LUNA-USD, NFP-USD
 CRYPTO_PAIRS = {
     "BTCUSDT": "BTC-USD", "ETHUSDT": "ETH-USD", "SOLUSDT": "SOL-USD", "BNBUSDT": "BNB-USD",
     "XRPUSDT": "XRP-USD", "DOGEUSDT": "DOGE-USD", "ADAUSDT": "ADA-USD", "TRXUSDT": "TRX-USD",
@@ -55,7 +56,7 @@ CRYPTO_PAIRS = {
     "RENDERUSDT": "RENDER-USD", "FETUSDT": "FET-USD", "GRTUSDT": "GRT6719-USD", "WLDUSDT": "WLD-USD",
     "ARKMUSDT": "ARKM-USD", "IOUSDT": "IO-USD", "AKTUSDT": "AKT-USD", "ARUSDT": "AR-USD",
     "LPTUSDT": "LPT-USD", "OCEANUSDT": "OCEAN-USD", "AGIXUSDT": "AGIX-USD", "NMRUSDT": "NMR-USD",
-    "RLCUSDT": "RLC-USD", "PHBUSDT": "PHB-USD", "AIUSDT": "AI-USD", "NFPUSDT": "NFP-USD",
+    "RLCUSDT": "RLC-USD", "PHBUSDT": "PHB-USD", "AIUSDT": "AI-USD",
     "GRASSUSDT": "GRASS-USD", "VIRTUALUSDT": "VIRTUAL-USD", "AIXBTUSDT": "AIXBT-USD", "COOKIEUSDT": "COOKIE-USD",
     "KAITOUSDT": "KAITO-USD", "AAVEUSDT": "AAVE-USD", "MKRUSDT": "MKR-USD", "LDOUSDT": "LDO-USD",
     "ENAUSDT": "ENA-USD", "PENDLEUSDT": "PENDLE-USD", "JUPUSDT": "JUP29210-USD", "JTOUSDT": "JTO-USD",
@@ -108,7 +109,9 @@ def load_state():
         return default_state
 
 def save_state(state):
-    STATE_FILE.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    tmp_file = STATE_FILE.with_suffix(".json.tmp")
+    tmp_file.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    os.replace(tmp_file, STATE_FILE)
 
 def cooldown_key(pair, is_long):
     side = "LONG" if is_long else "SHORT"
@@ -125,13 +128,13 @@ def is_in_cooldown(state, pair, is_long=None):
         if last_ts is not None and (now_ts - last_ts) < cutoff:
             return True
 
-    # Backward compatibility with legacy pair-only cooldown entries
     legacy_ts = cooldowns.get(pair)
     return False if legacy_ts is None else (now_ts - legacy_ts) < cutoff
 
 def send_telegram(message):
     print(message)
     if not TOKEN or not CHAT_ID:
+        logging.warning("Telegram TOKEN or CHAT_ID missing; skipping send.")
         return
     try:
         r = requests.post(
@@ -263,17 +266,14 @@ def compute_supertrend(df, multiplier=3.0):
 
 def add_indicators(df):
     c = df["close"]
-    # EMA Ribbon: 8, 9, 15, 20, 21, 50, 200
     for span in (8, 9, 15, 20, 21, 50, 200):
         df[f"ema{span}"] = c.ewm(span=span, adjust=False).mean()
 
-    # Support & Resistance / Liquidity Pools
     df["sr_high_20"] = df["high"].rolling(20).max().shift(1)
     df["sr_low_20"] = df["low"].rolling(20).min().shift(1)
     df["liq_high_10"] = df["high"].rolling(10).max().shift(1)
     df["liq_low_10"] = df["low"].rolling(10).min().shift(1)
 
-    # MACD + RSI + ATR + ADX
     macd = c.ewm(span=12, adjust=False).mean() - c.ewm(span=26, adjust=False).mean()
     df["macd"] = macd
     df["macd_sig"] = macd.ewm(span=9, adjust=False).mean()
@@ -410,10 +410,10 @@ def run_crypto_scan(state):
         return
 
     allow_long = btc_regime == "BULLISH"
-    todo = []
-    for p, y in CRYPTO_PAIRS.items():
-        if not is_in_cooldown(state, p, is_long=allow_long):
-            todo.append((p, y))
+    todo = [
+        (p, y) for p, y in CRYPTO_PAIRS.items()
+        if not is_in_cooldown(state, p, is_long=allow_long)
+    ]
 
     with ThreadPoolExecutor(max_workers=10) as pool:
         futures = [pool.submit(analyze_pair, p, y, btc_regime) for p, y in todo]
@@ -428,10 +428,14 @@ def run_crypto_scan(state):
         state["daily_count"] += 1
         state["cooldowns"][cooldown_key(sig["pair"], sig["is_long"])] = time.time()
         emoji = "🟢" if sig["is_long"] else "🔴"
+        safe_pair = html.escape(sig["pair"])
+        safe_dir = html.escape(sig["direction"])
+        safe_setup = html.escape(sig["setup"])
+        safe_src = html.escape(sig["source"])
         msg = (
             f"{emoji} <b>COINPULSE 360 PRO SWING ({sig['score']}/10)</b>\n\n"
-            f"🪙 Pair: <b>{sig['pair']}</b> | BTC 1H: <b>{btc_regime}</b>\n"
-            f"📊 Action: <b>{sig['direction']}</b> (Hold: 1–2 Days)\n"
+            f"🪙 Pair: <b>{safe_pair}</b> | BTC 1H: <b>{btc_regime}</b>\n"
+            f"📊 Action: <b>{safe_dir}</b> (Hold: 1–2 Days)\n"
             f"📈 ADX: <b>{sig['adx']}</b> | RSI: <b>{sig['rsi']}</b> | Vol: <b>{sig['vol_ratio']}x</b>\n"
             f"⚙️ Leverage: <b>2x - 3x Isolated</b>\n"
             f"💰 Entry: <b>${sig['entry']}</b>\n\n"
@@ -439,8 +443,8 @@ def run_crypto_scan(state):
             f"⚡ T2: <b>${sig['t2']}</b> (+{sig['t2_pct']}%)\n"
             f"⚡ T3: <b>${sig['t3']}</b> (+{sig['t3_pct']}%)\n"
             f"🛡️ SL: <b>${sig['sl']}</b> (-{sig['sl_pct']}%)\n\n"
-            f"📐 Setup: <b>{sig['setup']}</b> + S/R + EMA 8/9/15/20/50/200\n"
-            f"📡 Data: {sig['source']} | ⏰ {time_str}\n"
+            f"📐 Setup: <b>{safe_setup}</b> + S/R + EMA 8/9/15/20/50/200\n"
+            f"📡 Data: {safe_src} | ⏰ {time_str}\n"
             f"💡 <i>T1 par 50% book + SL Entry (breakeven) par shift!</i>"
         )
         send_telegram(msg)

@@ -28,6 +28,8 @@ MAX_SIGNALS_PER_RUN = 3      # 2 to 4 best trades
 MAX_DAILY_SIGNALS = 4
 MIN_SCORE = 9.0
 
+# Delisted / broken Yahoo Finance feeds removed to keep GitHub Actions logs clean:
+# FTM-USD, BLAST-USD, SAGA-USD, OMNI-USD, ACE-USD, HIFI-USD, LEVER-USD, LUNA-USD
 CRYPTO_PAIRS = {
     "BTCUSDT": "BTC-USD", "ETHUSDT": "ETH-USD", "SOLUSDT": "SOL-USD", "BNBUSDT": "BNB-USD",
     "XRPUSDT": "XRP-USD", "DOGEUSDT": "DOGE-USD", "ADAUSDT": "ADA-USD", "TRXUSDT": "TRX-USD",
@@ -37,7 +39,7 @@ CRYPTO_PAIRS = {
     "HBARUSDT": "HBAR-USD", "XLMUSDT": "XLM-USD", "ATOMUSDT": "ATOM-USD", "FILUSDT": "FIL-USD",
     "VETUSDT": "VET-USD", "ALGOUSDT": "ALGO-USD", "ETCUSDT": "ETC-USD", "EOSUSDT": "EOS-USD",
     "XTZUSDT": "XTZ-USD", "THETAUSDT": "THETA-USD", "FLOWUSDT": "FLOW-USD", "EGLDUSDT": "EGLD-USD",
-    "KASUSDT": "KAS-USD", "FTMUSDT": "FTM-USD", "SUSDT": "S-USD", "KAVAUSDT": "KAVA-USD",
+    "KASUSDT": "KAS-USD", "SUSDT": "S-USD", "KAVAUSDT": "KAVA-USD",
     "ZILUSDT": "ZIL-USD", "IOTAUSDT": "IOTA-USD", "NEOUSDT": "NEO-USD", "QTUMUSDT": "QTUM-USD",
     "ONTUSDT": "ONT-USD", "ICXUSDT": "ICX-USD", "WAVESUSDT": "WAVES-USD", "MINAUSDT": "MINA-USD",
     "CFXUSDT": "CFX-USD", "ASTRUSDT": "ASTR-USD", "GLMRUSDT": "GLMR-USD", "CELOUSDT": "CELO-USD",
@@ -46,9 +48,9 @@ CRYPTO_PAIRS = {
     "1000SATSUSDT": "SATS-USD", "STXUSDT": "STX4847-USD", "POLUSDT": "POL28321-USD", "ARBUSDT": "ARB11841-USD",
     "OPUSDT": "OP-USD", "STRKUSDT": "STRK22691-USD", "ZKUSDT": "ZK-USD", "ZROUSDT": "ZRO-USD",
     "IMXUSDT": "IMX10603-USD", "MANTAUSDT": "MANTA-USD", "METISUSDT": "METIS-USD", "SCRUSDT": "SCR-USD",
-    "BLASTUSDT": "BLAST-USD", "MOVEUSDT": "MOVE-USD", "LINEAUSDT": "LINEA-USD", "TAIKOUSDT": "TAIKO-USD",
+    "MOVEUSDT": "MOVE-USD", "LINEAUSDT": "LINEA-USD", "TAIKOUSDT": "TAIKO-USD",
     "LRCUSDT": "LRC-USD", "SKLUSDT": "SKL-USD", "CELRUSDT": "CELR-USD", "CTSIUSDT": "CTSI-USD",
-    "ALTUSDT": "ALT-USD", "DYMUSDT": "DYM-USD", "SAGAUSDT": "SAGA-USD", "OMNIUSDT": "OMNI-USD",
+    "ALTUSDT": "ALT-USD", "DYMUSDT": "DYM-USD",
     "BBUSDT": "BB-USD", "TIAUSDT": "TIA22861-USD", "SEIUSDT": "SEI-USD", "TAOUSDT": "TAO22974-USD",
     "RENDERUSDT": "RENDER-USD", "FETUSDT": "FET-USD", "GRTUSDT": "GRT6719-USD", "WLDUSDT": "WLD-USD",
     "ARKMUSDT": "ARKM-USD", "IOUSDT": "IO-USD", "AKTUSDT": "AKT-USD", "ARUSDT": "AR-USD",
@@ -68,7 +70,7 @@ CRYPTO_PAIRS = {
     "POLYXUSDT": "POLYX-USD", "MORPHOUSDT": "MORPHO-USD", "USUALUSDT": "USUAL-USD", "COWUSDT": "COW-USD",
     "GALAUSDT": "GALA-USD", "SANDUSDT": "SAND-USD", "MANAUSDT": "MANA-USD", "AXSUSDT": "AXS-USD",
     "CHZUSDT": "CHZ-USD", "APEUSDT": "APE18876-USD", "ENJUSDT": "ENJ-USD", "ILVUSDT": "ILV-USD",
-    "PIXELUSDT": "PIXEL-USD", "PORTALUSDT": "PORTAL-USD", "ACEUSDT": "ACE-USD", "XAIUSDT": "XAI-USD",
+    "PIXELUSDT": "PIXEL-USD", "PORTALUSDT": "PORTAL-USD", "XAIUSDT": "XAI-USD",
     "BEAMXUSDT": "BEAM-USD", "SUPERUSDT": "SUPER-USD", "YGGUSDT": "YGG-USD", "GMTUSDT": "GMT18069-USD",
     "BLURUSDT": "BLUR-USD", "MAGICUSDT": "MAGIC-USD", "BIGTIMEUSDT": "BIGTIME-USD", "MAVIAUSDT": "MAVIA-USD",
     "HMSTRUSDT": "HMSTR-USD", "CATIUSDT": "CATI-USD", "DOGSUSDT": "DOGS-USD", "NOTUSDT": "NOT-USD",
@@ -80,8 +82,8 @@ CRYPTO_PAIRS = {
     "ANKRUSDT": "ANKR-USD", "HOTUSDT": "HOT-USD", "BATUSDT": "BAT-USD", "ZRXUSDT": "ZRX-USD",
     "KNCUSDT": "KNC-USD", "AUDIOUSDT": "AUDIO-USD", "MASKUSDT": "MASK-USD", "SSVUSDT": "SSV-USD",
     "BICOUSDT": "BICO-USD", "ACHUSDT": "ACH-USD", "COTIUSDT": "COTI-USD", "CHRUSDT": "CHR-USD",
-    "DUSKUSDT": "DUSK-USD", "HIFIUSDT": "HIFI-USD", "LEVERUSDT": "LEVER-USD", "HIGHUSDT": "HIGH-USD",
-    "BAKEUSDT": "BAKE-USD", "PEOPLEUSDT": "PEOPLE-USD", "LUNA2USDT": "LUNA-USD", "LUNCUSDT": "LUNC-USD"
+    "DUSKUSDT": "DUSK-USD", "HIGHUSDT": "HIGH-USD",
+    "BAKEUSDT": "BAKE-USD", "PEOPLEUSDT": "PEOPLE-USD", "LUNCUSDT": "LUNC-USD"
 }
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -108,9 +110,24 @@ def load_state():
 def save_state(state):
     STATE_FILE.write_text(json.dumps(state, indent=2), encoding="utf-8")
 
-def is_in_cooldown(state, pair):
-    last_ts = state["cooldowns"].get(pair)
-    return False if last_ts is None else (time.time() - last_ts) < (COOLDOWN_HOURS * 3600)
+def cooldown_key(pair, is_long):
+    side = "LONG" if is_long else "SHORT"
+    return f"{pair}:{side}"
+
+def is_in_cooldown(state, pair, is_long=None):
+    now_ts = time.time()
+    cooldowns = state.get("cooldowns", {})
+    cutoff = COOLDOWN_HOURS * 3600
+
+    if is_long is not None:
+        key = cooldown_key(pair, is_long)
+        last_ts = cooldowns.get(key)
+        if last_ts is not None and (now_ts - last_ts) < cutoff:
+            return True
+
+    # Backward compatibility with legacy pair-only cooldown entries
+    legacy_ts = cooldowns.get(pair)
+    return False if legacy_ts is None else (now_ts - legacy_ts) < cutoff
 
 def send_telegram(message):
     print(message)
@@ -392,18 +409,24 @@ def run_crypto_scan(state):
     if btc_regime == "MIXED":
         return
 
-    todo = [(p, y) for p, y in CRYPTO_PAIRS.items() if not is_in_cooldown(state, p)]
+    allow_long = btc_regime == "BULLISH"
+    todo = []
+    for p, y in CRYPTO_PAIRS.items():
+        if not is_in_cooldown(state, p, is_long=allow_long):
+            todo.append((p, y))
+
     with ThreadPoolExecutor(max_workers=10) as pool:
         futures = [pool.submit(analyze_pair, p, y, btc_regime) for p, y in todo]
         candidates = [f.result() for f in futures if f.result()]
 
+    candidates = [sig for sig in candidates if not is_in_cooldown(state, sig["pair"], sig["is_long"])]
     candidates.sort(key=lambda x: (-x["score"], -x["vol_ratio"]))
     selected = candidates[:min(MAX_SIGNALS_PER_RUN, remaining)]
     time_str = now_ist().strftime("%I:%M %p IST")
 
     for sig in selected:
         state["daily_count"] += 1
-        state["cooldowns"][sig["pair"]] = time.time()
+        state["cooldowns"][cooldown_key(sig["pair"], sig["is_long"])] = time.time()
         emoji = "🟢" if sig["is_long"] else "🔴"
         msg = (
             f"{emoji} <b>COINPULSE 360 PRO SWING ({sig['score']}/10)</b>\n\n"

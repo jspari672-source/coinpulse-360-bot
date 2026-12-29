@@ -245,16 +245,16 @@ def get_btc_regime(coindcx_prices: dict[str, float]):
     BTC 1H Regime Filter:
       - Bullish move  -> allow_long=True,  allow_short=False
       - Bearish move  -> allow_long=False, allow_short=True
-      - Mixed / Chop  -> allow_long=False, allow_short=False
+      - Mixed / Chop  -> allow_long=True,  allow_short=True (pair-level 4H/1H rules still apply)
     """
     df_1h, _, _, _ = get_mtf_data("BTCUSDT", coindcx_prices)
     if df_1h is None or len(df_1h) < 60:
-        return False, False, "BTC 1H Data Unavailable (Paused)"
+        return True, True, "BTC 1H Data Unavailable (Both Allowed)"
 
     df_1h = add_indicators(df_1h)
     c1 = df_1h.iloc[-1]
     if pd.isna(c1["ema20"]) or pd.isna(c1["ema50"]):
-        return False, False, "BTC 1H EMA Unavailable (Paused)"
+        return True, True, "BTC 1H EMA Unavailable (Both Allowed)"
 
     bull_1h = (c1["close"] > c1["ema50"]) and (c1["ema20"] > c1["ema50"])
     bear_1h = (c1["close"] < c1["ema50"]) and (c1["ema20"] < c1["ema50"])
@@ -263,7 +263,7 @@ def get_btc_regime(coindcx_prices: dict[str, float]):
         return True, False, "BTC 1H Bullish (BUY Signals Only)"
     if bear_1h:
         return False, True, "BTC 1H Bearish (SELL Signals Only)"
-    return False, False, "BTC 1H Mixed / Chop (No Trade)"
+    return True, True, "BTC 1H Mixed (Both Allowed)"
 
 
 def confirmation_candle(c1, c2, is_long: bool):

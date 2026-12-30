@@ -13,8 +13,10 @@ import yfinance as yf
 import requests
 
 # ========================================================
-# COINPULSE 360 PRO SMC SWING BOT (A-Z OPTION MTF MERGED)
-# 1H Entry + 4H/12H Bias + BTC 1H Filter + SMC/Candles
+# COINPULSE 360 PRO SMC SWING BOT (OPTION MTF CONFLUENCE MERGED)
+# 1–2 Day Swing | 1H Entry + 4H/12H Bias | No Forced BTC Block
+# EMA 8/9/10/15/20/21/50/200 + VWAP + ST + MACD + RSI + ADX
+# Volume + Demand/Supply + Liquidity Sweep + BOS + FVG + OB
 # ========================================================
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -25,12 +27,16 @@ CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "8614440597"
 STATE_FILE = BASE_DIR / os.getenv("CRYPTO_STATE_FILE", "crypto_state.json")
 IST = timezone(timedelta(hours=5, minutes=30))
 
+# --- CONTROLS (env override ready) ---
+ENABLE_BTC_FILTER = os.getenv("ENABLE_BTC_FILTER", "0").strip() in ("1", "true", "True", "yes")
 COOLDOWN_HOURS = float(os.getenv("COOLDOWN_HOURS", "8.0"))
 MAX_SIGNALS_PER_RUN = int(os.getenv("MAX_SIGNALS_PER_RUN", "3"))
 MAX_DAILY_SIGNALS = int(os.getenv("MAX_DAILY_SIGNALS", "4"))
 MIN_SCORE = float(os.getenv("MIN_SCORE", "8.8"))
 MIN_VOL_SPIKE = float(os.getenv("MIN_VOL_SPIKE", "1.25"))
 MIN_ADX = float(os.getenv("MIN_ADX", "20.0"))
+SL_ATR_MULT = float(os.getenv("SL_ATR_MULT", "1.8"))
+TP_R_MULTS = (1.5, 2.5, 3.5)
 
 CRYPTO_PAIRS = {
     "BTCUSDT": "BTC-USD", "ETHUSDT": "ETH-USD", "SOLUSDT": "SOL-USD", "BNBUSDT": "BNB-USD",
@@ -397,31 +403,34 @@ def analyze_pair(pair_name, yf_symbol, btc_regime):
 
     vol_ok = c["vol_ratio"] >= MIN_VOL_SPIKE
     adx_ok = c["adx"] >= MIN_ADX
-    ema_ribbon_long = c["ema8"] > c["ema9"] > c["ema15"] > c["ema20"] > c["ema50"]
-    ema_ribbon_short = c["ema8"] < c["ema9"] < c["ema15"] < c["ema20"] < c["ema50"]
+    ema_ribbon_long = c["ema8"] > c["ema9"] > c["ema15"] > c["ema20"] > c["ema21"] > c["ema50"]
+    ema_ribbon_short = c["ema8"] < c["ema9"] < c["ema15"] < c["ema20"] < c["ema21"] < c["ema50"]
 
-    near_support = abs(c["close"] - c["sr_low_20"]) <= 1.2 * c["atr"] or c["low"] <= c["sr_low_20"] * 1.01
-    near_resistance = abs(c["sr_high_20"] - c["close"]) <= 1.2 * c["atr"] or c["high"] >= c["sr_high_20"] * 0.99
+    near_demand = abs(c["close"] - c["sr_low_20"]) <= 1.4 * c["atr"] or c["low"] <= c["sr_low_20"] * 1.01
+    near_supply = abs(c["sr_high_20"] - c["close"]) <= 1.4 * c["atr"] or c["high"] >= c["sr_high_20"] * 0.99
+
+    btc_long_ok = (not ENABLE_BTC_FILTER) or (btc_regime == "BULLISH")
+    btc_short_ok = (not ENABLE_BTC_FILTER) or (btc_regime == "BEARISH")
 
     long_ok = (
-        btc_regime == "BULLISH"
+        btc_long_ok
         and (bull_sweep or bull_bos)
         and ema_ribbon_long
         and c["close"] > c["ema50"]
         and c["supertrend_dir"] == 1
         and c["macd"] > c["macd_sig"]
-        and 45 <= c["rsi"] <= 68
-        and adx_ok and vol_ok and near_support
+        and 45 <= c["rsi"] <= 72
+        and adx_ok and vol_ok and near_demand
     )
     short_ok = (
-        btc_regime == "BEARISH"
+        btc_short_ok
         and (bear_sweep or bear_bos)
         and ema_ribbon_short
         and c["close"] < c["ema50"]
         and c["supertrend_dir"] == -1
         and c["macd"] < c["macd_sig"]
-        and 32 <= c["rsi"] <= 55
-        and adx_ok and vol_ok and near_resistance
+        and 28 <= c["rsi"] <= 55
+        and adx_ok and vol_ok and near_supply
     )
     if not long_ok and not short_ok:
         return None
@@ -429,15 +438,17 @@ def analyze_pair(pair_name, yf_symbol, btc_regime):
     is_long = long_ok
     entry = float(c["close"])
     atr = float(c["atr"])
-    risk_pts = round(1.5 * atr, 8)
-    t1_pts, t2_pts, t3_pts = round(1.6 * risk_pts, 8), round(2.8 * risk_pts, 8), round(4.2 * risk_pts, 8)
+    risk_pts = round(SL_ATR_MULT * atr, 8)
+    t1_pts = round(TP_R_MULTS[0] * risk_pts, 8)
+    t2_pts = round(TP_R_MULTS[1] * risk_pts, 8)
+    t3_pts = round(TP_R_MULTS[2] * risk_pts, 8)
 
     sl = entry - risk_pts if is_long else entry + risk_pts
     t1 = entry + t1_pts if is_long else entry - t1_pts
     t2 = entry + t2_pts if is_long else entry - t2_pts
     t3 = entry + t3_pts if is_long else entry - t3_pts
 
-    score = 7.4
+    score = 7.2
     if (is_long and bull_sweep) or (not is_long and bear_sweep):
         score += 0.6
     if (is_long and bull_bos) or (not is_long and bear_bos):
@@ -453,7 +464,7 @@ def analyze_pair(pair_name, yf_symbol, btc_regime):
     if pd.notna(c["vwap_24"]) and ((is_long and c["close"] >= c["vwap_24"]) or (not is_long and c["close"] <= c["vwap_24"])):
         score += 0.2
     mtf_hits = sum(1 for x in (b_1h, b_4h, b_12h) if x == (1 if is_long else -1))
-    score += mtf_hits * 0.15
+    score += mtf_hits * 0.2
     if c["adx"] >= 25.0:
         score += 0.2
     if c["vol_ratio"] >= 1.6:
@@ -474,6 +485,7 @@ def analyze_pair(pair_name, yf_symbol, btc_regime):
     cd_list = bull_cd if is_long else bear_cd
     if cd_list:
         tags.append(cd_list[0])
+    tags.append("Demand" if is_long else "Supply")
 
     return {
         "pair": pair_name,
@@ -484,12 +496,14 @@ def analyze_pair(pair_name, yf_symbol, btc_regime):
         "adx": round(float(c["adx"]), 1),
         "rsi": round(float(c["rsi"]), 1),
         "vol_ratio": round(float(c["vol_ratio"]), 2),
-        "setup": " + ".join(tags) or "SMC",
+        "setup": " + ".join(tags),
         "entry": format_price(entry),
         "t1": format_price(t1),
         "t2": format_price(t2),
         "t3": format_price(t3),
         "sl": format_price(sl),
+        "sup": format_price(float(c["sr_low_20"])),
+        "res": format_price(float(c["sr_high_20"])),
         "sl_pct": round((risk_pts / entry) * 100, 2),
         "t1_pct": round((t1_pts / entry) * 100, 2),
         "t2_pct": round((t2_pts / entry) * 100, 2),
@@ -504,14 +518,12 @@ def run_crypto_scan(state):
         logging.info("Daily quality cap (%d) reached.", MAX_DAILY_SIGNALS)
         return
 
-    btc_regime, btc_src = get_btc_1h_regime()
-    logging.info("BTC 1H Regime: %s (%s)", btc_regime, btc_src)
-    if btc_regime == "MIXED":
+    btc_regime, btc_src = get_btc_1h_regime() if ENABLE_BTC_FILTER else ("OFF", "Disabled")
+    logging.info("BTC 1H Filter: %s (%s) | MIN_SCORE: %.1f | Scanning %d pairs...", btc_regime, btc_src, MIN_SCORE, len(CRYPTO_PAIRS))
+    if ENABLE_BTC_FILTER and btc_regime == "MIXED":
         return
 
-    allow_long = btc_regime == "BULLISH"
-    todo = [(p, y) for p, y in CRYPTO_PAIRS.items() if not is_in_cooldown(state, p, is_long=allow_long)]
-
+    todo = [(p, y) for p, y in CRYPTO_PAIRS.items()]
     with ThreadPoolExecutor(max_workers=10) as pool:
         futures = [pool.submit(analyze_pair, p, y, btc_regime) for p, y in todo]
         candidates = [f.result() for f in futures if f.result()]
@@ -527,16 +539,17 @@ def run_crypto_scan(state):
         emoji = "🟢" if sig["is_long"] else "🔴"
         msg = (
             f"{emoji} <b>COINPULSE 360 PRO A-Z ({sig['score']}/10)</b>\n\n"
-            f"🪙 Pair: <b>{html.escape(sig['pair'])}</b> | BTC 1H: <b>{btc_regime}</b>\n"
+            f"🪙 Pair: <b>{html.escape(sig['pair'])}</b> | BTC Filter: <b>{btc_regime}</b>\n"
             f"📊 Action: <b>{html.escape(sig['direction'])}</b> (Hold: 1–2 Days)\n"
             f"🧭 MTF: <b>{sig['mtf']}</b> | ADX: <b>{sig['adx']}</b> | RSI: <b>{sig['rsi']}</b> | Vol: <b>{sig['vol_ratio']}x</b>\n"
             f"⚙️ Leverage: <b>2x - 3x Isolated</b>\n"
             f"💰 Entry: <b>${sig['entry']}</b>\n\n"
-            f"⚡ T1: <b>${sig['t1']}</b> (+{sig['t1_pct']}%)\n"
-            f"⚡ T2: <b>${sig['t2']}</b> (+{sig['t2_pct']}%)\n"
-            f"⚡ T3: <b>${sig['t3']}</b> (+{sig['t3_pct']}%)\n"
-            f"🛡️ SL: <b>${sig['sl']}</b> (-{sig['sl_pct']}%)\n\n"
-            f"📐 Setup: <b>{html.escape(sig['setup'])}</b> + S/R + VWAP + EMA Ribbon\n"
+            f"⚡ T1 (1.5R): <b>${sig['t1']}</b> (+{sig['t1_pct']}%)\n"
+            f"⚡ T2 (2.5R): <b>${sig['t2']}</b> (+{sig['t2_pct']}%)\n"
+            f"⚡ T3 (3.5R): <b>${sig['t3']}</b> (+{sig['t3_pct']}%)\n"
+            f"🛡️ SL (1.8x ATR): <b>${sig['sl']}</b> (-{sig['sl_pct']}%)\n\n"
+            f"📏 Demand/Supply: Sup <b>${sig['sup']}</b> | Res <b>${sig['res']}</b>\n"
+            f"📐 Setup: <b>{html.escape(sig['setup'])}</b> + VWAP + ST + MACD + EMA Ribbon\n"
             f"📡 Data: {html.escape(sig['source'])} | ⏰ {time_str}\n"
             f"💡 <i>T1 par 50% book + SL Entry (breakeven) par shift!</i>"
         )

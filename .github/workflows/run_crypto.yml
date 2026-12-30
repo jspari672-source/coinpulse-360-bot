@@ -2,7 +2,7 @@ name: CoinPulse 360
 
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '*/30 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -33,7 +33,10 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python crypto_futures_bot.py
+          CRYPTO_STATE_FILE: crypto_state.json
+          MIN_SCORE: "8.8"
+          COOLDOWN_HOURS: "8.0"
+        run: python coinpulse_360_az_bot.py
 
       - name: Save Bot State
         run: |
@@ -47,4 +50,3 @@ jobs:
               git push
             fi
           fi
-          

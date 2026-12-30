@@ -36,17 +36,32 @@ jobs:
           CRYPTO_STATE_FILE: crypto_state.json
           MIN_SCORE: "8.8"
           COOLDOWN_HOURS: "8.0"
-        run: python coinpulse_360_az_bot.py
+        run: |
+          if [ -f "coinpulse_360_az_bot.py" ]; then
+            python coinpulse_360_az_bot.py
+          elif [ -f "crypto_futures_bot.py" ]; then
+            python crypto_futures_bot.py
+          else
+            BOT_FILE=$(find . -maxdepth 2 -name "coinpulse_360_az_bot.py" -o -name "crypto_futures_bot.py" | head -n 1)
+            if [ -n "$BOT_FILE" ]; then
+              python "$BOT_FILE"
+            else
+              echo "Bot script not found in repo:"
+              ls -la
+              exit 1
+            fi
+          fi
 
       - name: Save Bot State
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          if [ -f crypto_state.json ]; then
-            git add crypto_state.json
+          STATE_PATH=$(find . -maxdepth 2 -name "crypto_state.json" | head -n 1)
+          if [ -n "$STATE_PATH" ]; then
+            git add "$STATE_PATH"
             if ! git diff --cached --quiet; then
               git commit -m "Update crypto_state.json [skip ci]"
-              git pull --rebase --autostash origin HEAD || true
+              git pull --rebase --autostash origin HEAD
               git push
             fi
           fi
